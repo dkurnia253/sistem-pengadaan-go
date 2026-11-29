@@ -1,0 +1,89 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3">
+  <div>
+    <h4 class="mb-0">Master Harga</h4>
+    <small class="text-slate-500">Harga Jual = Harga Beli + (Harga Beli × Margin %)</small>
+  </div>
+</div>
+
+{{if canCreate "master_price"}}
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-4">
+  <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Tambah / Update Harga Produk</div>
+  <div class="p-5">
+    <form method="post" action="/master/prices" class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3 items-end">
+      <div class="col-span-full md:col-span-4">
+        <label class="block text-sm font-medium text-slate-700">Produk <span class="text-red-600">*</span></label>
+        <select name="product_id" id="selProduct" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="calcSell()">
+          <option value="">— Pilih Produk —</option>
+          {{range .Products}}
+          <option value="{{.ID}}" data-vendor="{{.VendorCode}} — {{.VendorName}}">{{.ProductCode}} — {{.Name}}</option>
+          {{end}}
+        </select>
+      </div>
+      <div class="col-span-full md:col-span-2">
+        <label class="block text-sm font-medium text-slate-700">Harga Beli (Rp)</label>
+        <input type="number" id="inpBuy" name="buy_price" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" min="0" step="0.01" value="0" oninput="calcSell()" required>
+      </div>
+      <div class="col-span-full md:col-span-2">
+        <label class="block text-sm font-medium text-slate-700">Margin Vendor (%)</label>
+        <input type="number" id="inpMargin" name="margin_percent" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" min="0" step="0.01" value="0" oninput="calcSell()" required>
+      </div>
+      <div class="col-span-full md:col-span-2">
+        <label class="block text-sm font-medium text-slate-700">Harga Jual (Rp) <small class="text-slate-500">(preview)</small></label>
+        <input type="text" id="inpSell" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 bg-slate-50" readonly>
+      </div>
+      <div class="col-span-full md:col-span-2">
+        <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 w-full">Simpan</button>
+      </div>
+    </form>
+  </div>
+</div>
+{{end}}
+
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+  <div class="max-w-full overflow-x-auto overscroll-x-contain">
+    <table class="w-full text-left text-sm text-sm table-hover align-middle mb-0">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr>
+          <th>Kode Produk</th><th>Nama Produk</th><th>Kode Vendor</th><th>Nama Vendor</th>
+          <th class="text-right">Harga Beli</th><th class="text-right">Margin (%)</th>
+          <th class="text-right">Harga Jual</th><th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Prices}}
+        <tr>
+          <td class="font-semibold whitespace-nowrap">{{.ProductCode}}</td>
+          <td>{{.ProductName}}</td>
+          <td class="whitespace-nowrap">{{.VendorCode}}</td>
+          <td>{{.VendorName}}</td>
+          <td class="text-right">{{printf "%.0f" .BuyPrice}}</td>
+          <td class="text-right">{{printf "%.2f" .MarginPercent}}%</td>
+          <td class="text-right font-semibold">{{printf "%.0f" .SellPrice}}</td>
+          <td class="whitespace-nowrap">
+            {{if canDelete "master_price"}}
+            <form method="post" action="/master/prices/{{.ProductID}}/delete" class="inline"
+                  onsubmit="return confirm('Hapus harga untuk {{.ProductCode}}?')">
+              <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Hapus</button>
+            </form>
+            {{end}}
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="8" class="text-center text-slate-500 py-4">Belum ada data harga</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+function calcSell() {
+  var buy = parseFloat(document.getElementById('inpBuy').value) || 0;
+  var margin = parseFloat(document.getElementById('inpMargin').value) || 0;
+  var sell = buy + (buy * margin / 100);
+  document.getElementById('inpSell').value = sell.toLocaleString('id-ID', {minimumFractionDigits: 0, maximumFractionDigits: 0});
+}
+calcSell();
+</script>
+{{end}}

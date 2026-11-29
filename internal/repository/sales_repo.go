@@ -1,0 +1,538 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"sistem-pengadaan-go/internal/db"
+	"sistem-pengadaan-go/internal/domain"
+)
+
+type SalesRepository struct{ pool *pgxpool.Pool }
+
+func NewSalesRepository(pool *pgxpool.Pool) *SalesRepository { return &SalesRepository{pool: pool} }
+
+func (r *SalesRepository) ListCustomers(ctx context.Context) ([]domain.SalesCustomerOption, error) {
+	rows, err := r.pool.Query(ctx, `SELECT id,customer_code,name FROM cdt.customers WHERE is_active=TRUE ORDER BY customer_code`)
+	if err != nil {
+		return nil, fmt.Errorf("list SO customers: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.SalesCustomerOption
+	for rows.Next() {
+		var v domain.SalesCustomerOption
+		if err := rows.Scan(&v.ID, &v.Code, &v.Name); err != nil {
+			return nil, err
+		}
+		list = append(list, v)
+	}
+	return list, rows.Err()
+}
+
+func (r *SalesRepository) ListProducts(ctx context.Context) ([]domain.SalesProductOption, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT p.id,p.product_code,p.name,COALESCE(pp.sell_price,0)
+		FROM cdt.products p
+		LEFT JOIN cdt.product_prices pp ON pp.product_id=p.id
+		WHERE p.is_active=TRUE
+		ORDER BY p.product_code`)
+	if err != nil {
+		return nil, fmt.Errorf("list SO products: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.SalesProductOption
+	for rows.Next() {
+		var v domain.SalesProductOption
+		if err := rows.Scan(&v.ID, &v.ProductCode, &v.Name, &v.SellPrice); err != nil {
+			return nil, err
+		}
+		list = append(list, v)
+	}
+	return list, rows.Err()
+}
+
+func (r *SalesRepository) ListSalesOrders(ctx context.Context) ([]domain.SalesOrder, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT s.id,s.so_number,s.so_date,s.customer_id,c.customer_code,c.name,
+		       s.delivery_status,s.gross_total,s.status,s.cancel_reason,COALESCE(s.notes,''),
+		       s.created_at,s.updated_at
+		FROM cdt.sales_orders s
+		JOIN cdt.customers c ON c.id=s.customer_id
+		ORDER BY s.so_date DESC,s.so_number DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("list sales orders: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.SalesOrder
+	for rows.Next() {
+		var s domain.SalesOrder
+		if err := rows.Scan(&s.ID, &s.SONumber, &s.SODate, &s.CustomerID, &s.CustomerCode, &s.CustomerName,
+			&s.DeliveryStatus, &s.GrossTotal, &s.Status, &s.CancelReason, &s.Notes, &s.CreatedAt, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, s)
+	}
+	return list, rows.Err()
+}
+
+func (r *SalesRepository) GetSalesOrder(ctx context.Context, id int64) (*domain.SalesOrder, error) {
+	s := &domain.SalesOrder{}
+	err := r.pool.QueryRow(ctx, `
+		SELECT s.id,s.so_number,s.so_date,s.customer_id,c.customer_code,c.name,
+		       s.delivery_status,s.gross_total,s.status,s.cancel_reason,COALESCE(s.notes,''),
+		       s.created_at,s.updated_at
+		FROM cdt.sales_orders s JOIN cdt.customers c ON c.id=s.customer_id WHERE s.id=$1`, id).Scan(
+		&s.ID, &s.SONumber, &s.SODate, &s.CustomerID, &s.CustomerCode, &s.CustomerName,
+		&s.DeliveryStatus, &s.GrossTotal, &s.Status, &s.CancelReason, &s.Notes, &s.CreatedAt, &s.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get sales order: %w", err)
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT i.id,i.so_id,i.product_id,p.product_code,p.name,i.qty,i.delivered_qty,i.unit_price,i.subtotal
+		FROM cdt.sales_order_items i JOIN cdt.products p ON p.id=i.product_id
+		WHERE i.so_id=$1 ORDER BY i.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i domain.SalesOrderItem
+		if err := rows.Scan(&i.ID, &i.SOID, &i.ProductID, &i.ProductCode, &i.ProductName, &i.Qty, &i.DeliveredQty, &i.UnitPrice, &i.Subtotal); err != nil {
+			return nil, err
+		}
+		s.Items = append(s.Items, i)
+	}
+	return s, rows.Err()
+}
+
+func (r *SalesRepository) CreateSalesOrder(ctx context.Context, s *domain.SalesOrder, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		number, err := db.NextDocumentNumber(ctx, tx, "SO", db.NowWIB(), 4)
+		if err != nil {
+			return err
+		}
+		s.SONumber = number
+		var customerActive bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.customers WHERE id=$1 AND is_active=TRUE)`, s.CustomerID).Scan(&customerActive); err != nil {
+			return err
+		}
+		if !customerActive {
+			return fmt.Errorf("customer tidak aktif")
+		}
+		err = tx.QueryRow(ctx, `
+			INSERT INTO cdt.sales_orders
+			  (so_number,so_date,customer_id,delivery_status,gross_total,status,notes,created_by,updated_by)
+			VALUES ($1,$2,$3,'Open',$4,'Active',$5,$6,$6)
+			RETURNING id,created_at,updated_at`,
+			s.SONumber, s.SODate, s.CustomerID, s.GrossTotal, s.Notes, actorID).Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
+		if err != nil {
+			return fmt.Errorf("create sales order: %w", err)
+		}
+		for i := range s.Items {
+			item := &s.Items[i]
+			item.Subtotal = float64(item.Qty) * item.UnitPrice
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.sales_order_items (so_id,product_id,qty,delivered_qty,unit_price,subtotal)
+				VALUES ($1,$2,$3,0,$4,$5)`,
+				s.ID, item.ProductID, item.Qty, item.UnitPrice, item.Subtotal); err != nil {
+				return fmt.Errorf("create SO item: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+func (r *SalesRepository) UpdateSalesOrder(ctx context.Context, s *domain.SalesOrder, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var status, delivery string
+		err := tx.QueryRow(ctx, `SELECT status,delivery_status FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, s.ID).Scan(&status, &delivery)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if status == "Cancelled" || delivery == "Delivered" {
+			return fmt.Errorf("SO tidak dapat diedit pada status saat ini")
+		}
+		var invoiced bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_invoices WHERE so_id=$1)`, s.ID).Scan(&invoiced); err != nil {
+			return err
+		}
+		if invoiced {
+			return fmt.Errorf("SO tidak dapat diedit karena sudah memiliki invoice")
+		}
+		var activeDN bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM cdt.delivery_notes
+				WHERE so_id=$1 AND status='On Delivery'
+			)`, s.ID).Scan(&activeDN); err != nil {
+			return err
+		}
+		if activeDN {
+			return fmt.Errorf("SO tidak dapat diedit karena memiliki Delivery Note aktif")
+		}
+		var customerActive bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.customers WHERE id=$1 AND is_active=TRUE)`, s.CustomerID).Scan(&customerActive); err != nil {
+			return err
+		}
+		if !customerActive {
+			return fmt.Errorf("customer tidak aktif")
+		}
+		deliveredByProduct := make(map[int64]int, len(s.Items))
+		for i := range s.Items {
+			item := &s.Items[i]
+			var delivered int
+			if err := tx.QueryRow(ctx, `SELECT delivered_qty FROM cdt.sales_order_items WHERE so_id=$1 AND product_id=$2 FOR UPDATE`, s.ID, item.ProductID).Scan(&delivered); err != nil && err != pgx.ErrNoRows {
+				return err
+			}
+			if item.Qty < delivered {
+				return fmt.Errorf("qty produk tidak boleh kurang dari qty terkirim")
+			}
+			deliveredByProduct[item.ProductID] = delivered
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE cdt.sales_orders SET so_date=$1,customer_id=$2,gross_total=$3,notes=$4,updated_at=NOW(),updated_by=$5
+			WHERE id=$6`, s.SODate, s.CustomerID, s.GrossTotal, s.Notes, actorID, s.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM cdt.sales_order_items WHERE so_id=$1`, s.ID); err != nil {
+			return err
+		}
+		for i := range s.Items {
+			item := &s.Items[i]
+			item.Subtotal = float64(item.Qty) * item.UnitPrice
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.sales_order_items (so_id,product_id,qty,delivered_qty,unit_price,subtotal)
+				VALUES ($1,$2,$3,$4,$5,$6)`,
+				s.ID, item.ProductID, item.Qty, deliveredByProduct[item.ProductID], item.UnitPrice, item.Subtotal); err != nil {
+				return err
+			}
+		}
+		if err := recalculateSalesDelivery(ctx, tx, s.ID); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
+func recalculateSalesDelivery(ctx context.Context, tx pgx.Tx, soID int64) error {
+	var qtyCount, completeCount, receivedCount int
+	err := tx.QueryRow(ctx, `
+		SELECT COUNT(*),
+		       COUNT(*) FILTER (WHERE delivered_qty>=qty),
+		       COALESCE(SUM(delivered_qty),0)
+		FROM cdt.sales_order_items WHERE so_id=$1`, soID).Scan(&qtyCount, &completeCount, &receivedCount)
+	if err != nil {
+		return err
+	}
+	status := "Open"
+	if qtyCount > 0 && receivedCount > 0 {
+		if completeCount == qtyCount {
+			status = "Delivered"
+		} else {
+			status = "Partial Delivered"
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE cdt.sales_orders SET delivery_status=$1,updated_at=NOW() WHERE id=$2`, status, soID)
+	return err
+}
+
+func (r *SalesRepository) ListActiveSalesOrdersForDelivery(ctx context.Context) ([]domain.SalesOrder, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT s.id,s.so_number,s.so_date,s.customer_id,c.customer_code,c.name,
+		       s.delivery_status,s.gross_total,s.status,s.cancel_reason,COALESCE(s.notes,''),
+		       s.created_at,s.updated_at
+		FROM cdt.sales_orders s
+		JOIN cdt.customers c ON c.id=s.customer_id
+		WHERE s.status='Active' AND s.delivery_status<> 'Delivered'
+		  AND NOT EXISTS(SELECT 1 FROM cdt.sales_invoices inv WHERE inv.so_id=s.id)
+		ORDER BY s.so_date DESC,s.so_number DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []domain.SalesOrder
+	for rows.Next() {
+		var s domain.SalesOrder
+		if err := rows.Scan(&s.ID, &s.SONumber, &s.SODate, &s.CustomerID, &s.CustomerCode, &s.CustomerName, &s.DeliveryStatus, &s.GrossTotal, &s.Status, &s.CancelReason, &s.Notes, &s.CreatedAt, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, s)
+	}
+	return list, rows.Err()
+}
+
+func (r *SalesRepository) ListDeliveryNotes(ctx context.Context) ([]domain.DeliveryNote, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT dn.id,dn.dn_number,dn.dn_date,dn.so_id,s.so_number,dn.status,dn.delivered_at,
+		       dn.cancel_reason,COALESCE(dn.notes,''),dn.created_at,dn.updated_at
+		FROM cdt.delivery_notes dn
+		JOIN cdt.sales_orders s ON s.id=dn.so_id
+		ORDER BY dn.dn_date DESC,dn.dn_number DESC`)
+	if err != nil {
+		return nil, fmt.Errorf("list delivery notes: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.DeliveryNote
+	for rows.Next() {
+		var dn domain.DeliveryNote
+		if err := rows.Scan(&dn.ID, &dn.DNNumber, &dn.DNDate, &dn.SOID, &dn.SONumber, &dn.Status, &dn.DeliveredAt, &dn.CancelReason, &dn.Notes, &dn.CreatedAt, &dn.UpdatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, dn)
+	}
+	return list, rows.Err()
+}
+
+func (r *SalesRepository) GetSalesOrderForDelivery(ctx context.Context, id int64) (*domain.SalesOrder, error) {
+	s, err := r.GetSalesOrder(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	for i := range s.Items {
+		item := &s.Items[i]
+		var activeQty int
+		err := r.pool.QueryRow(ctx, `
+			SELECT COALESCE(SUM(dni.qty),0)
+			FROM cdt.delivery_note_items dni
+			JOIN cdt.delivery_notes dn ON dn.id=dni.dn_id
+			WHERE dni.so_item_id=$1 AND dn.status='On Delivery'`, item.ID).Scan(&activeQty)
+		if err != nil {
+			return nil, err
+		}
+		item.RemainingQty = item.Qty - item.DeliveredQty - activeQty
+		if item.RemainingQty < 0 {
+			item.RemainingQty = 0
+		}
+	}
+	return s, nil
+}
+
+func (r *SalesRepository) CreateDeliveryNote(ctx context.Context, soID int64, items []domain.DeliveryNoteItem, notes string, actorID int64) (*domain.DeliveryNote, error) {
+	dn := &domain.DeliveryNote{}
+	err := db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var status string
+		err := tx.QueryRow(ctx, `SELECT status FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, soID).Scan(&status)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if status != "Active" {
+			return fmt.Errorf("SO tidak aktif")
+		}
+		var invoiced bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_invoices WHERE so_id=$1)`, soID).Scan(&invoiced); err != nil {
+			return err
+		}
+		if invoiced {
+			return fmt.Errorf("SO sudah memiliki invoice")
+		}
+
+		number, err := db.NextDocumentNumber(ctx, tx, "DN", db.NowWIB(), 4)
+		if err != nil {
+			return err
+		}
+		dn.DNNumber = number
+		dn.DNDate = db.NowWIB()
+		dn.SOID = soID
+		dn.Status = "On Delivery"
+		dn.Notes = notes
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO cdt.delivery_notes (dn_number,dn_date,so_id,status,notes,created_by,updated_by)
+			VALUES ($1,$2,$3,'On Delivery',$4,$5,$5) RETURNING id,created_at,updated_at`,
+			number, dn.DNDate, soID, notes, actorID).Scan(&dn.ID, &dn.CreatedAt, &dn.UpdatedAt); err != nil {
+			return err
+		}
+
+		totalQty := 0
+		for i := range items {
+			item := &items[i]
+			if item.Qty <= 0 {
+				continue
+			}
+			totalQty += item.Qty
+			var qty, delivered, productID int
+			err := tx.QueryRow(ctx, `
+				SELECT qty,delivered_qty,product_id
+				FROM cdt.sales_order_items WHERE id=$1 AND so_id=$2 FOR UPDATE`, item.SOItemID, soID).Scan(&qty, &delivered, &productID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("SO item tidak valid")
+			}
+			if err != nil {
+				return err
+			}
+			var activeQty int
+			if err := tx.QueryRow(ctx, `
+				SELECT COALESCE(SUM(dni.qty),0)
+				FROM cdt.delivery_note_items dni
+				JOIN cdt.delivery_notes dn ON dn.id=dni.dn_id
+				WHERE dni.so_item_id=$1 AND dn.status='On Delivery'`, item.SOItemID).Scan(&activeQty); err != nil {
+				return err
+			}
+			remaining := qty - delivered - activeQty
+			if item.Qty > remaining {
+				return fmt.Errorf("qty pengiriman melebihi sisa SO untuk produk ID %d", productID)
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO cdt.warehouse_stocks (product_id,good_qty,defective_qty,reserved_qty) VALUES ($1,0,0,0) ON CONFLICT (product_id) DO NOTHING`, productID); err != nil {
+				return err
+			}
+			var good, reserved int
+			if err := tx.QueryRow(ctx, `SELECT good_qty,reserved_qty FROM cdt.warehouse_stocks WHERE product_id=$1 FOR UPDATE`, productID).Scan(&good, &reserved); err != nil {
+				return err
+			}
+			if good-reserved < item.Qty {
+				return fmt.Errorf("stock tersedia tidak cukup untuk produk ID %d", productID)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET reserved_qty=reserved_qty+$1,updated_at=NOW() WHERE product_id=$2`, item.Qty, productID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO cdt.delivery_note_items (dn_id,so_item_id,product_id,qty) VALUES ($1,$2,$3,$4)`, dn.ID, item.SOItemID, productID, item.Qty); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.stock_movements (product_id,ref_type,ref_id,good_delta,defective_delta,reserved_delta,notes,created_by)
+				VALUES ($1,'DN',$2,0,0,$3,$4,$5)`, productID, dn.ID, item.Qty, fmt.Sprintf("Delivery Note %s", dn.DNNumber), actorID); err != nil {
+				return err
+			}
+		}
+		if totalQty <= 0 {
+			return fmt.Errorf("minimal satu item pengiriman harus lebih dari 0")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	dn.Items = items
+	return dn, nil
+}
+
+func (r *SalesRepository) ConfirmDelivered(ctx context.Context, id int64, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var status string
+		var soID int64
+		err := tx.QueryRow(ctx, `SELECT status,so_id FROM cdt.delivery_notes WHERE id=$1 FOR UPDATE`, id).Scan(&status, &soID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if status != "On Delivery" {
+			return fmt.Errorf("Delivery Note tidak berstatus On Delivery")
+		}
+		rows, err := tx.Query(ctx, `SELECT so_item_id,product_id,qty FROM cdt.delivery_note_items WHERE dn_id=$1`, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		type deliveredItem struct{ soItemID, productID, qty int }
+		var items []deliveredItem
+		for rows.Next() {
+			var v deliveredItem
+			if err := rows.Scan(&v.soItemID, &v.productID, &v.qty); err != nil {
+				return err
+			}
+			items = append(items, v)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, item := range items {
+			var good, reserved int
+			if err := tx.QueryRow(ctx, `SELECT good_qty,reserved_qty FROM cdt.warehouse_stocks WHERE product_id=$1 FOR UPDATE`, item.productID).Scan(&good, &reserved); err != nil {
+				return err
+			}
+			if good < item.qty || reserved < item.qty {
+				return fmt.Errorf("stock atau reserve tidak cukup untuk produk ID %d", item.productID)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET good_qty=good_qty-$1,reserved_qty=reserved_qty-$2,updated_at=NOW() WHERE product_id=$3`,
+				item.qty, item.qty, item.productID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE cdt.sales_order_items SET delivered_qty=delivered_qty+$1 WHERE id=$2`, item.qty, item.soItemID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.stock_movements (product_id,ref_type,ref_id,good_delta,defective_delta,reserved_delta,notes,created_by)
+				VALUES ($1,'DN_DELIVERED',$2,$3,0,$4,$5,$6)`,
+				item.productID, id, -item.qty, -item.qty, "Delivery confirmed", actorID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cdt.delivery_notes SET status='Delivered',delivered_at=NOW(),updated_at=NOW(),updated_by=$1 WHERE id=$2`, actorID, id); err != nil {
+			return err
+		}
+		return recalculateSalesDelivery(ctx, tx, soID)
+	})
+}
+
+func (r *SalesRepository) CancelDelivered(ctx context.Context, id int64, reason string, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var status string
+		var soID int64
+		err := tx.QueryRow(ctx, `SELECT status,so_id FROM cdt.delivery_notes WHERE id=$1 FOR UPDATE`, id).Scan(&status, &soID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if status != "Delivered" {
+			return fmt.Errorf("hanya Delivery Note Delivered yang dapat dibatalkan")
+		}
+		var invoiced bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_invoices WHERE so_id=$1)`, soID).Scan(&invoiced); err != nil {
+			return err
+		}
+		if invoiced {
+			return fmt.Errorf("SO sudah memiliki invoice")
+		}
+		rows, err := tx.Query(ctx, `SELECT so_item_id,product_id,qty FROM cdt.delivery_note_items WHERE dn_id=$1`, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		type cancelItem struct{ soItemID, productID, qty int }
+		var items []cancelItem
+		for rows.Next() {
+			var v cancelItem
+			if err := rows.Scan(&v.soItemID, &v.productID, &v.qty); err != nil {
+				return err
+			}
+			items = append(items, v)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, item := range items {
+			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET good_qty=good_qty+$1,updated_at=NOW() WHERE product_id=$2`, item.qty, item.productID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE cdt.sales_order_items SET delivered_qty=GREATEST(delivered_qty-$1,0) WHERE id=$2`, item.qty, item.soItemID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.stock_movements (product_id,ref_type,ref_id,good_delta,defective_delta,reserved_delta,notes,created_by)
+				VALUES ($1,'DN_CANCEL',$2,$3,0,0,$4,$5)`,
+				item.productID, id, item.qty, reason, actorID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cdt.delivery_notes SET status='Cancelled',cancel_reason=$1,updated_at=NOW(),updated_by=$2 WHERE id=$3`, reason, actorID, id); err != nil {
+			return err
+		}
+		return recalculateSalesDelivery(ctx, tx, soID)
+	})
+}

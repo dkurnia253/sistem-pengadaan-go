@@ -1,0 +1,26 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3 page-header"><h4 class="mb-0">Detail Sales Invoice</h4><a href="/sales/invoices" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400">Kembali</a></div>
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm"><div class="p-5">
+  {{if .Invoice.Company}}<h5>{{.Invoice.Company.Name}}</h5><div class="text-slate-500 mb-3">{{.Invoice.Company.Address}} · {{.Invoice.Company.Phone}} · NPWP {{.Invoice.Company.NPWP}}</div>{{end}}
+  <div class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3 mb-4">
+    <div class="col-span-full md:col-span-4"><small class="text-slate-500">No. Invoice</small><div class="font-semibold">{{.Invoice.InvoiceNumber}}</div></div>
+    <div class="col-span-full md:col-span-4"><small class="text-slate-500">Tanggal</small><div>{{.Invoice.InvoiceDate.Format "02 Jan 2006"}}</div></div>
+    <div class="col-span-full md:col-span-4"><small class="text-slate-500">Status</small><div><span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-700">{{.Invoice.PaymentStatus}}</span></div></div>
+    <div class="col-span-full md:col-span-4"><small class="text-slate-500">Customer</small><div>{{.Invoice.CustomerCode}} — {{.Invoice.CustomerName}}</div></div>
+    <div class="col-span-full md:col-span-4"><small class="text-slate-500">Sales Order</small><div>{{.Invoice.SONumber}}</div></div>
+    <div class="col-span-full md:col-span-4"><small class="text-slate-500">Jenis Pajak</small><div>{{.Invoice.TaxType}}</div></div>
+    <div class="col-span-full md:col-span-6"><small class="text-slate-500">Purchase Order</small><div>{{if .Invoice.PONumbers}}{{.Invoice.PONumbers}}{{else}}-{{end}}</div></div>
+    <div class="col-span-full md:col-span-6"><small class="text-slate-500">Delivery Note Delivered</small><div>{{if .Invoice.DNNumbers}}{{.Invoice.DNNumbers}}{{else}}-{{end}}</div></div>
+  </div>
+  <div class="max-w-full overflow-x-auto overscroll-x-contain"><table class="w-full text-left text-sm text-sm"><thead class="bg-slate-50 text-slate-700"><tr><th>Produk</th><th class="text-right">Qty</th><th class="text-right">Harga</th><th class="text-right">Subtotal</th></tr></thead><tbody>
+  {{range .Invoice.Items}}<tr><td>{{.ProductCode}} — {{.ProductName}}</td><td class="text-right">{{.Qty}}</td><td class="text-right">{{printf "%.0f" .UnitPrice}}</td><td class="text-right">{{printf "%.0f" .Subtotal}}</td></tr>{{else}}<tr><td colspan="4" class="text-slate-500 text-center">Belum ada item</td></tr>{{end}}
+  </tbody></table></div>
+  <div class="text-right ml-auto invoice-summary">
+    <div>Gross: <strong>Rp {{printf "%.0f" .Invoice.GrossAmount}}</strong></div>
+    <div>DPP: <strong>Rp {{printf "%.0f" .Invoice.DPP}}</strong></div>
+    <div>PPN {{printf "%.2f" .Invoice.PPNRate}}%: <strong>Rp {{printf "%.0f" .Invoice.PPNAmount}}</strong></div>
+    <div>PPh 22 {{printf "%.2f" .Invoice.PPh22Rate}}%: <strong>Rp {{printf "%.0f" .Invoice.PPh22Amount}}</strong></div>
+    <div class="mt-2">Net Cair: <strong class="text-emerald-700">Rp {{printf "%.0f" .Invoice.NetAmount}}</strong></div>
+  </div>
+</div></div>
+{{end}}

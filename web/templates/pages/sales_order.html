@@ -1,0 +1,23 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3 page-header">
+  <div><h4 class="mb-0">Sales Order</h4><small class="text-slate-500">Kontrak penjualan dan status pengiriman</small></div>
+  {{if canCreate "sales_order"}}<a href="/sales/orders/create" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500">+ Tambah SO</a>{{end}}
+</div>
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+  <div class="max-w-full overflow-x-auto overscroll-x-contain">
+    <table class="w-full text-left text-sm text-sm table-hover align-middle mb-0">
+      <thead class="bg-slate-50 text-slate-700"><tr><th>No. SO</th><th>Tanggal</th><th>Customer</th><th>Status Pengiriman</th><th class="text-right">Total</th><th>Aksi</th></tr></thead>
+      <tbody>
+      {{range .SalesOrders}}
+      <tr>
+        <td class="font-semibold whitespace-nowrap">{{.SONumber}}</td><td>{{.SODate.Format "02 Jan 2006"}}</td><td>{{.CustomerCode}} — {{.CustomerName}}</td>
+        <td><span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium {{if eq .DeliveryStatus "Delivered"}}bg-emerald-100 text-emerald-800{{else if eq .DeliveryStatus "Partial Delivered"}}bg-sky-100 text-sky-800{{else}}bg-slate-100 text-slate-700{{end}}">{{.DeliveryStatus}}</span></td>
+        <td class="text-right whitespace-nowrap">Rp {{printf "%.0f" .GrossTotal}}</td>
+        <td>{{if canUpdate "sales_order"}}{{if and (ne .Status "Cancelled") (ne .DeliveryStatus "Delivered")}}<a href="/sales/orders/{{.ID}}/edit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Edit</a>{{end}}{{end}}</td>
+      </tr>
+      {{else}}<tr><td colspan="6" class="text-center text-slate-500 py-4">Belum ada Sales Order</td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}

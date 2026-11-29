@@ -1,0 +1,73 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-4">
+  <h4 class="mb-0">Master Perusahaan</h4>
+  {{if canUpdate "master_company"}}
+  <button type="submit" form="form-company" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Simpan Perubahan</button>
+  {{end}}
+</div>
+
+<form id="form-company" method="post" action="/master/company">
+  <input type="hidden" name="id" value="{{if .Company}}{{.Company.ID}}{{end}}">
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-4">
+    <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Identitas Perusahaan</div>
+    <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+      <div class="col-span-full md:col-span-6">
+        <label class="block text-sm font-medium text-slate-700">Nama Perusahaan <span class="text-red-600">*</span></label>
+        <input type="text" name="name" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.Name}}{{end}}" required {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+      <div class="col-span-full md:col-span-6">
+        <label class="block text-sm font-medium text-slate-700">Email</label>
+        <input type="email" name="email" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.Email}}{{end}}" {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+      <div class="col-span-full md:col-span-6">
+        <label class="block text-sm font-medium text-slate-700">No. Telepon</label>
+        <input type="text" name="phone" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.Phone}}{{end}}" {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+      <div class="col-span-full md:col-span-6">
+        <label class="block text-sm font-medium text-slate-700">NPWP</label>
+        <input type="text" name="npwp" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.NPWP}}{{end}}" {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+      <div class="col-span-full">
+        <label class="block text-sm font-medium text-slate-700">Alamat</label>
+        <textarea name="address" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" rows="2" {{if not (canUpdate "master_company")}}disabled{{end}}>{{if .Company}}{{.Company.Address}}{{end}}</textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-4">
+    <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Direktur / Penandatangan</div>
+    <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+      <div class="col-span-full md:col-span-6">
+        <label class="block text-sm font-medium text-slate-700">Nama Direktur</label>
+        <input type="text" name="director_name" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.DirectorName}}{{end}}" {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+      <div class="col-span-full md:col-span-6">
+        <label class="block text-sm font-medium text-slate-700">Jabatan Direktur</label>
+        <input type="text" name="director_title" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.DirectorTitle}}{{end}}" {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+    </div>
+  </div>
+
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-4">
+    <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Informasi Bank &amp; Legal</div>
+    <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+      <div class="col-span-full md:col-span-4">
+        <label class="block text-sm font-medium text-slate-700">Nama Bank</label>
+        <input type="text" name="bank_name" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.BankName}}{{end}}" {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+      <div class="col-span-full md:col-span-4">
+        <label class="block text-sm font-medium text-slate-700">No. Rekening</label>
+        <input type="text" name="bank_account_no" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.BankAccountNo}}{{end}}" {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+      <div class="col-span-full md:col-span-4">
+        <label class="block text-sm font-medium text-slate-700">Atas Nama</label>
+        <input type="text" name="bank_account_name" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if .Company}}{{.Company.BankAccountName}}{{end}}" {{if not (canUpdate "master_company")}}disabled{{end}}>
+      </div>
+      <div class="col-span-full">
+        <label class="block text-sm font-medium text-slate-700">Catatan Legal</label>
+        <textarea name="legal_notes" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" rows="2" {{if not (canUpdate "master_company")}}disabled{{end}}>{{if .Company}}{{.Company.LegalNotes}}{{end}}</textarea>
+      </div>
+    </div>
+  </div>
+</form>
+{{end}}

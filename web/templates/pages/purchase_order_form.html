@@ -1,0 +1,101 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3 page-header">
+  <h4 class="mb-0">{{if eq .Mode "edit"}}Edit Purchase Order{{else}}Tambah Purchase Order{{end}}</h4>
+  <a href="/purchasing/orders" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400">Kembali</a>
+</div>
+
+<form method="post" action="{{if eq .Mode "edit"}}/purchasing/orders/{{.PO.ID}}/update{{else}}/purchasing/orders{{end}}">
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-3">
+    <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+      <div class="col-span-full md:col-span-4">
+        <label class="block text-sm font-medium text-slate-700">Mode PO</label>
+        <select name="po_type" id="poType" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" onchange="toggleSO()">
+          <option value="STOCK_INVENTORY" {{if eq .Mode "edit"}}{{if eq .PO.POType "STOCK_INVENTORY"}}selected{{end}}{{end}}>Stock Inventory</option>
+          <option value="SO_LINKED" {{if eq .Mode "edit"}}{{if eq .PO.POType "SO_LINKED"}}selected{{end}}{{end}}>SO Linked</option>
+        </select>
+      </div>
+      <div class="col-span-full md:col-span-4" id="soField">
+        <label class="block text-sm font-medium text-slate-700">Sales Order</label>
+        <select name="so_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+          <option value="">— Pilih SO —</option>
+          {{range .SalesOrders}}<option value="{{.ID}}" {{if eq $.Mode "edit"}}{{if eq $.PO.SOID .ID}}selected{{end}}{{end}}>{{.Number}} — {{.Customer}}</option>{{end}}
+        </select>
+      </div>
+      <div class="col-span-full md:col-span-4">
+        <label class="block text-sm font-medium text-slate-700">Vendor</label>
+        <select name="vendor_id" id="vendorSelect" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required>
+          <option value="">— Pilih Vendor —</option>
+          {{range .Vendors}}<option value="{{.ID}}" {{if eq $.Mode "edit"}}{{if eq $.PO.VendorID .ID}}selected{{end}}{{end}}>{{.VendorCode}} — {{.Name}}</option>{{end}}
+        </select>
+      </div>
+      <div class="col-span-full">
+        <label class="block text-sm font-medium text-slate-700">Catatan</label>
+        <textarea name="notes" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" rows="2">{{if eq .Mode "edit"}}{{.PO.Notes}}{{end}}</textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+    <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white flex justify-between items-center">
+      <strong>Item PO</strong>
+      <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs" onclick="addPORow()">+ Tambah Item</button>
+    </div>
+    <div class="max-w-full overflow-x-auto overscroll-x-contain">
+      <table class="w-full text-left text-sm text-sm align-middle mb-0">
+        <thead class="bg-slate-50 text-slate-700"><tr><th>Produk</th><th style="width:110px">Qty</th><th style="width:180px">Harga Beli</th><th style="width:180px">Subtotal</th><th style="width:70px"></th></tr></thead>
+        <tbody id="poItems">
+          {{if eq .Mode "edit"}}
+            {{range $item := .PO.Items}}
+            <tr>
+              <td><select name="product_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applyPrice(this)">
+                <option value="">— Pilih Produk —</option>
+                {{range $.Products}}<option value="{{.ID}}" data-buy="{{.BuyPrice}}" {{if eq $item.ProductID .ID}}selected{{end}}>{{.ProductCode}} — {{.Name}}</option>{{end}}
+              </select></td>
+              <td><input name="qty" type="number" min="1" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.Qty}}" oninput="calcRow(this)" required></td>
+              <td><input name="unit_buy_price" type="number" min="0" step="0.01" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{printf "%.2f" .UnitBuyPrice}}" oninput="calcRow(this)" required></td>
+              <td class="line-subtotal font-semibold"></td>
+              <td><button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs" onclick="removePORow(this)">Hapus</button></td>
+            </tr>
+            {{end}}
+          {{else}}
+          <tr>
+            <td><select name="product_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applyPrice(this)">
+              <option value="">— Pilih Produk —</option>
+              {{range .Products}}<option value="{{.ID}}" data-buy="{{.BuyPrice}}">{{.ProductCode}} — {{.Name}}</option>{{end}}
+            </select></td>
+            <td><input name="qty" type="number" min="1" value="1" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcRow(this)" required></td>
+            <td><input name="unit_buy_price" type="number" min="0" step="0.01" value="0" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcRow(this)" required></td>
+            <td class="line-subtotal font-semibold"></td>
+            <td><button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs" onclick="removePORow(this)">Hapus</button></td>
+          </tr>
+          {{end}}
+        </tbody>
+        <tfoot><tr><th colspan="3" class="text-right">Total PO</th><th id="poTotal" class="text-right">Rp 0</th><th></th></tr></tfoot>
+      </table>
+    </div>
+    <div class="border-t border-slate-200 bg-white px-5 py-4 text-right"><button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500">{{if eq .Mode "edit"}}Simpan Perubahan{{else}}Buat PO{{end}}</button></div>
+  </div>
+</form>
+
+<template id="poRowTemplate">
+  <tr>
+    <td><select name="product_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applyPrice(this)">
+      <option value="">— Pilih Produk —</option>
+      {{range .Products}}<option value="{{.ID}}" data-buy="{{.BuyPrice}}">{{.ProductCode}} — {{.Name}}</option>{{end}}
+    </select></td>
+    <td><input name="qty" type="number" min="1" value="1" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcRow(this)" required></td>
+    <td><input name="unit_buy_price" type="number" min="0" step="0.01" value="0" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcRow(this)" required></td>
+    <td class="line-subtotal font-semibold"></td>
+    <td><button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs" onclick="removePORow(this)">Hapus</button></td>
+  </tr>
+</template>
+<script>
+function toggleSO(){var mode=document.getElementById("poType").value;document.getElementById("soField").style.display=mode==="SO_LINKED"?"":"none";}
+function addPORow(){var body=document.getElementById("poItems");body.appendChild(document.getElementById("poRowTemplate").content.cloneNode(true));calcTotal();}
+function removePORow(button){var row=button.closest("tr");var body=document.getElementById("poItems");if(body.children.length>1){row.remove();calcTotal();}}
+function applyPrice(select){var opt=select.options[select.selectedIndex];var row=select.closest("tr");var price=row.querySelector('[name="unit_buy_price"]');if(opt&&opt.dataset.buy)price.value=opt.dataset.buy;calcRow(price);}
+function calcRow(input){var row=input.closest("tr");var qty=parseFloat(row.querySelector('[name="qty"]').value)||0;var price=parseFloat(row.querySelector('[name="unit_buy_price"]').value)||0;row.querySelector(".line-subtotal").textContent="Rp "+Math.round(qty*price).toLocaleString("id-ID");calcTotal();}
+function calcTotal(){var total=0;document.querySelectorAll("#poItems tr").forEach(function(row){var qty=parseFloat(row.querySelector('[name="qty"]').value)||0;var price=parseFloat(row.querySelector('[name="unit_buy_price"]').value)||0;total+=qty*price;});document.getElementById("poTotal").textContent="Rp "+Math.round(total).toLocaleString("id-ID");}
+toggleSO();document.querySelectorAll("#poItems tr").forEach(function(row){calcRow(row.querySelector('[name="qty"]'));});
+</script>
+{{end}}

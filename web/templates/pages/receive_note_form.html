@@ -1,0 +1,48 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3 page-header">
+  <h4 class="mb-0">Tambah Receive Note</h4>
+  <a href="/warehouse/receive-notes" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400">Kembali</a>
+</div>
+<form method="get" action="/warehouse/receive-notes/create" class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm p-5 shadow-sm mb-3 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+  <div class="col-span-full md:col-span-8">
+    <label class="block text-sm font-medium text-slate-700">Purchase Order Approved</label>
+    <select name="po_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" onchange="this.form.submit()" required>
+      <option value="">— Pilih PO —</option>
+      {{range .PurchaseOrders}}<option value="{{.ID}}" {{if $.PO}}{{if eq $.PO.ID .ID}}selected{{end}}{{end}}>{{.PONumber}} — {{.VendorName}} ({{.ReceiptStatus}})</option>{{end}}
+    </select>
+  </div>
+</form>
+{{if .PO}}
+<form method="post" action="/warehouse/receive-notes">
+  <input type="hidden" name="po_id" value="{{.PO.ID}}">
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-3">
+    <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+      <div class="col-span-full md:col-span-6"><label class="block text-sm font-medium text-slate-700">Surat Jalan Vendor</label><input name="surat_jalan_vendor" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"></div>
+      <div class="col-span-full md:col-span-6"><label class="block text-sm font-medium text-slate-700">Catatan</label><input name="notes" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"></div>
+    </div>
+  </div>
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+    <div class="max-w-full overflow-x-auto overscroll-x-contain">
+      <table class="w-full text-left text-sm text-sm align-middle mb-0">
+        <thead class="bg-slate-50 text-slate-700"><tr><th>Produk</th><th>Sisa PO</th><th>Qty Baik</th><th>Qty Rusak</th></tr></thead>
+        <tbody>
+        {{range .PO.Items}}
+          {{$received := add .ReceivedGoodQty .ReceivedDefective}}
+          {{$remaining := sub .Qty $received}}
+          {{if gt $remaining 0}}
+          <tr>
+            <td><strong>{{.ProductCode}}</strong><br><small>{{.ProductName}}</small><input type="hidden" name="po_item_id" value="{{.ID}}"></td>
+            <td>{{.Qty}} / sisa {{if gt $remaining 0}}{{$remaining}}{{else}}0{{end}}</td>
+            <td><input name="good_qty" type="number" min="0" value="0" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required></td>
+            <td><input name="defective_qty" type="number" min="0" value="0" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required></td>
+          </tr>
+          {{end}}
+        {{else}}<tr><td colspan="4" class="text-slate-500 text-center py-4">Tidak ada item</td></tr>{{end}}
+        </tbody>
+      </table>
+    </div>
+    <div class="border-t border-slate-200 bg-white px-5 py-4 text-right"><button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500">Posting Penerimaan</button></div>
+  </div>
+</form>
+{{end}}
+{{end}}

@@ -1,0 +1,211 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"sistem-pengadaan-go/internal/domain"
+)
+
+// ErrNotFound is returned when a requested record does not exist.
+var ErrNotFound = errors.New("record not found")
+
+// UserRepository handles parameterized SQL operations for users and sessions.
+type UserRepository struct {
+	pool *pgxpool.Pool
+}
+
+// NewUserRepository creates a UserRepository.
+func NewUserRepository(pool *pgxpool.Pool) *UserRepository {
+	return &UserRepository{pool: pool}
+}
+
+func (r *UserRepository) FindByUsername(ctx context.Context, username string) (*domain.User, error) {
+	const q = `
+		SELECT u.id, u.username, u.password_hash, u.full_name, u.email, u.phone, u.bio_title,
+		       u.role_id, rl.code, rl.name, u.is_active, u.created_at, u.updated_at
+		FROM cdt.users u
+		JOIN cdt.roles rl ON rl.id = u.role_id
+		WHERE u.username = $1
+	`
+	u := &domain.User{}
+	err := r.pool.QueryRow(ctx, q, username).Scan(
+		&u.ID, &u.Username, &u.PasswordHash, &u.FullName, &u.Email, &u.Phone, &u.BioTitle,
+		&u.RoleID, &u.RoleCode, &u.RoleName, &u.IsActive, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find user by username: %w", err)
+	}
+	return u, nil
+}
+
+func (r *UserRepository) FindByID(ctx context.Context, id int64) (*domain.User, error) {
+	const q = `
+		SELECT u.id, u.username, u.password_hash, u.full_name, u.email, u.phone, u.bio_title,
+		       u.role_id, rl.code, rl.name, u.is_active, u.created_at, u.updated_at
+		FROM cdt.users u
+		JOIN cdt.roles rl ON rl.id = u.role_id
+		WHERE u.id = $1
+	`
+	u := &domain.User{}
+	err := r.pool.QueryRow(ctx, q, id).Scan(
+		&u.ID, &u.Username, &u.PasswordHash, &u.FullName, &u.Email, &u.Phone, &u.BioTitle,
+		&u.RoleID, &u.RoleCode, &u.RoleName, &u.IsActive, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find user by id: %w", err)
+	}
+	return u, nil
+}
+
+func (r *UserRepository) ListUsers(ctx context.Context) ([]domain.User, error) {
+	const q = `
+		SELECT u.id, u.username, u.full_name, u.email, u.phone, u.bio_title,
+		       u.role_id, rl.code, rl.name, u.is_active, u.created_at, u.updated_at
+		FROM cdt.users u
+		JOIN cdt.roles rl ON rl.id = u.role_id
+		ORDER BY u.id ASC
+	`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer rows.Close()
+
+	var users []domain.User
+	for rows.Next() {
+		var u domain.User
+		if err := rows.Scan(
+			&u.ID, &u.Username, &u.FullName, &u.Email, &u.Phone, &u.BioTitle,
+			&u.RoleID, &u.RoleCode, &u.RoleName, &u.IsActive, &u.CreatedAt, &u.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan user: %w", err)
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
+}
+
+func (r *UserRepository) CreateUser(ctx context.Context, u *domain.User, actorID int64) (int64, error) {
+	const q = `
+		INSERT INTO cdt.users (username, password_hash, full_name, email, phone, bio_title, role_id, is_active, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+		RETURNING id
+	`
+	var id int64
+	err := r.pool.QueryRow(ctx, q,
+		u.Username, u.PasswordHash, u.FullName, u.Email, u.Phone, u.BioTitle, u.RoleID, u.IsActive, actorID,
+	).Scan(&id)
+	if err != nil {
+		return 0, fmt.Errorf("create user: %w", err)
+	}
+	return id, nil
+}
+
+func (r *UserRepository) UpdateUserByAdmin(ctx context.Context, id, roleID int64, isActive bool, fullName, email, phone, bioTitle string, actorID int64) error {
+	const q = `
+		UPDATE cdt.users
+		SET role_id = $1, is_active = $2, full_name = $3, email = $4, phone = $5, bio_title = $6,
+		    updated_at = NOW(), updated_by = $7
+		WHERE id = $8
+	`
+	ct, err := r.pool.Exec(ctx, q, roleID, isActive, fullName, email, phone, bioTitle, actorID, id)
+	if err != nil {
+		return fmt.Errorf("update user: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *UserRepository) UpdatePasswordHash(ctx context.Context, id int64, passwordHash string, actorID int64) error {
+	const q = `
+		UPDATE cdt.users
+		SET password_hash = $1, updated_at = NOW(), updated_by = $2
+		WHERE id = $3
+	`
+	ct, err := r.pool.Exec(ctx, q, passwordHash, actorID, id)
+	if err != nil {
+		return fmt.Errorf("update password: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, username, fullName, email, phone, bioTitle string) error {
+	const q = `
+		UPDATE cdt.users
+		SET username = $1, full_name = $2, email = $3, phone = $4, bio_title = $5,
+		    updated_at = NOW(), updated_by = $6
+		WHERE id = $6
+	`
+	ct, err := r.pool.Exec(ctx, q, username, fullName, email, phone, bioTitle, id)
+	if err != nil {
+		return fmt.Errorf("update profile: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *UserRepository) CreateSession(ctx context.Context, tokenHash string, userID int64, expiresAt time.Time) error {
+	const q = `
+		INSERT INTO cdt.sessions (token_hash, user_id, expires_at)
+		VALUES ($1, $2, $3)
+	`
+	if _, err := r.pool.Exec(ctx, q, tokenHash, userID, expiresAt); err != nil {
+		return fmt.Errorf("create session: %w", err)
+	}
+	return nil
+}
+
+func (r *UserRepository) FindSessionUser(ctx context.Context, tokenHash string) (*domain.User, error) {
+	const q = `
+		SELECT u.id, u.username, u.password_hash, u.full_name, u.email, u.phone, u.bio_title,
+		       u.role_id, rl.code, rl.name, u.is_active, u.created_at, u.updated_at
+		FROM cdt.sessions s
+		JOIN cdt.users u ON u.id = s.user_id
+		JOIN cdt.roles rl ON rl.id = u.role_id
+		WHERE s.token_hash = $1
+		  AND s.expires_at > NOW()
+		  AND u.is_active = TRUE
+		  AND rl.is_active = TRUE
+	`
+	u := &domain.User{}
+	err := r.pool.QueryRow(ctx, q, tokenHash).Scan(
+		&u.ID, &u.Username, &u.PasswordHash, &u.FullName, &u.Email, &u.Phone, &u.BioTitle,
+		&u.RoleID, &u.RoleCode, &u.RoleName, &u.IsActive, &u.CreatedAt, &u.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("find session user: %w", err)
+	}
+	return u, nil
+}
+
+func (r *UserRepository) DeleteSession(ctx context.Context, tokenHash string) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM cdt.sessions WHERE token_hash = $1`, tokenHash)
+	return err
+}
+
+func (r *UserRepository) DeleteUserSessions(ctx context.Context, userID int64) error {
+	_, err := r.pool.Exec(ctx, `DELETE FROM cdt.sessions WHERE user_id = $1`, userID)
+	return err
+}

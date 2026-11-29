@@ -1,0 +1,32 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3 page-header"><h4 class="mb-0">Tambah Sales Invoice</h4><a href="/sales/invoices" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400">Kembali</a></div>
+<form method="get" action="/sales/invoices/create" class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm p-5 shadow-sm mb-3">
+  <label class="block text-sm font-medium text-slate-700">Sales Order Eligible</label>
+  <select name="so_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" onchange="this.form.submit()" required>
+    <option value="">— Pilih SO —</option>{{range .EligibleSO}}<option value="{{.ID}}" {{if $.Selected}}{{if eq $.Selected.ID .ID}}selected{{end}}{{end}}>{{.SONumber}} — {{.Customer}} — Rp {{printf "%.0f" .Gross}}</option>{{end}}
+  </select>
+</form>
+{{if .Selected}}
+<form method="post" action="/sales/invoices">
+<input type="hidden" name="so_id" value="{{.Selected.ID}}">
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-3"><div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+  <div class="col-span-full md:col-span-4"><label class="block text-sm font-medium text-slate-700">Tanggal Invoice</label><input type="date" name="invoice_date" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" min="{{.Today}}" value="{{.Today}}" required></div>
+  <div class="col-span-full md:col-span-4"><label class="block text-sm font-medium text-slate-700">Jenis Pajak</label><select name="tax_type" id="taxType" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" onchange="calcInvoicePreview()"><option value="WAPU">WAPU</option><option value="NON_WAPU">NON-WAPU</option></select></div>
+  <div class="col-span-full md:col-span-4"><label class="block text-sm font-medium text-slate-700">Catatan</label><input name="notes" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"></div>
+</div></div>
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm"><div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Preview Perhitungan</div><div class="p-5">
+  <div class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+    <div class="col-span-full md:col-span-3"><small class="text-slate-500">Gross</small><div id="grossPreview" class="font-semibold">Rp {{printf "%.0f" .Selected.Gross}}</div></div>
+    <div class="col-span-full md:col-span-3"><small class="text-slate-500">DPP</small><div id="dppPreview" class="font-semibold"></div></div>
+    <div class="col-span-full md:col-span-2"><small class="text-slate-500">PPN {{printf "%.2f" .Tax.PPNRate}}%</small><div id="ppnPreview" class="font-semibold"></div></div>
+    <div class="col-span-full md:col-span-2"><small class="text-slate-500">PPh 22 {{printf "%.2f" .Tax.PPh22Rate}}%</small><div id="pphPreview" class="font-semibold"></div></div>
+    <div class="col-span-full md:col-span-2"><small class="text-slate-500">Net Cair</small><div id="netPreview" class="font-semibold text-emerald-700"></div></div>
+  </div>
+</div><div class="border-t border-slate-200 bg-white px-5 py-4 text-right"><button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500">Terbitkan Invoice</button></div></div>
+</form>
+<script>
+function calcInvoicePreview(){var gross={{printf "%.2f" .Selected.Gross}};var ppn={{printf "%.2f" .Tax.PPNRate}};var pph={{printf "%.2f" .Tax.PPh22Rate}};var divisor=1+(ppn/100);var dpp=Math.round((gross/divisor)*100)/100;var ppnAmount=Math.round((gross-dpp)*100)/100;var pphAmount=Math.round((dpp*(pph/100))*100)/100;var net=document.getElementById("taxType").value==="WAPU"?Math.round((dpp-pphAmount)*100)/100:Math.round((dpp+ppnAmount-pphAmount)*100)/100;function rp(v){return "Rp "+Math.round(v).toLocaleString("id-ID")}document.getElementById("dppPreview").textContent=rp(dpp);document.getElementById("ppnPreview").textContent=rp(ppnAmount);document.getElementById("pphPreview").textContent=rp(pphAmount);document.getElementById("netPreview").textContent=rp(net);}
+calcInvoicePreview();
+</script>
+{{end}}
+{{end}}

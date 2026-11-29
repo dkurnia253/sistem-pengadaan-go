@@ -1,0 +1,111 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3">
+  <div>
+    <h4 class="mb-0">Master Customer</h4>
+    <small class="text-slate-500">Kode auto-generate: CUS&lt;YYYY&gt;&lt;0001&gt;</small>
+  </div>
+  {{if canCreate "master_customer"}}
+  <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs" data-modal-target="#modalCreateCustomer">+ Tambah Customer</button>
+  {{end}}
+</div>
+
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+  <div class="max-w-full overflow-x-auto overscroll-x-contain">
+    <table class="w-full text-left text-sm text-sm table-hover align-middle mb-0">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr>
+          <th>Kode</th><th>Nama Customer</th><th>PIC</th><th>Telepon</th><th>No. HP</th>
+          <th>Email</th><th>Status</th><th>Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Customers}}
+        <tr>
+          <td class="font-semibold whitespace-nowrap">{{.CustomerCode}}</td>
+          <td>{{.Name}}</td>
+          <td>{{.PIC}}</td>
+          <td>{{.Phone}}</td>
+          <td>{{.Mobile}}</td>
+          <td>{{.Email}}</td>
+          <td>
+            {{if .IsActive}}<span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-emerald-100 text-emerald-800">Aktif</span>
+            {{else}}<span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-700">Nonaktif</span>{{end}}
+          </td>
+          <td class="whitespace-nowrap">
+            {{if canUpdate "master_customer"}}
+            <a href="/master/customers/{{.ID}}/edit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Edit</a>
+            {{end}}
+            {{if canCancel "master_customer"}}
+              {{if .IsActive}}
+              <form method="post" action="/master/customers/{{.ID}}/deactivate" class="inline">
+                <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-amber-200 bg-white text-amber-800 hover:bg-amber-50 focus:ring-amber-500 min-h-10 px-3 py-1.5 text-xs">Nonaktifkan</button>
+              </form>
+              {{else}}
+              <form method="post" action="/master/customers/{{.ID}}/activate" class="inline">
+                <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 focus:ring-emerald-500 min-h-10 px-3 py-1.5 text-xs">Aktifkan</button>
+              </form>
+              {{end}}
+            {{end}}
+            {{if canDelete "master_customer"}}
+            <form method="post" action="/master/customers/{{.ID}}/delete" class="inline"
+                  onsubmit="return confirm('Hapus customer {{.Name}}?')">
+              <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Hapus</button>
+            </form>
+            {{end}}
+          </td>
+        </tr>
+        {{else}}
+        <tr><td colspan="8" class="text-center text-slate-500 py-4">Belum ada data customer</td></tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{{if canCreate "master_customer"}}
+<div class="app-modal fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/50 p-4" id="modalCreateCustomer" tabindex="-1" aria-hidden="true">
+  <div class="relative w-full max-w-xl max-w-3xl">
+    <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+      <div class="modal-header"><h5 class="modal-title">Tambah Customer Baru</h5>
+        <button type="button" class="app-close" data-modal-close aria-label="Tutup"></button></div>
+      <form method="post" action="/master/customers">
+        <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+          <div class="col-span-full md:col-span-6">
+            <label class="block text-sm font-medium text-slate-700">Nama Customer <span class="text-red-600">*</span></label>
+            <input type="text" name="name" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required>
+          </div>
+          <div class="col-span-full md:col-span-6">
+            <label class="block text-sm font-medium text-slate-700">PIC</label>
+            <input type="text" name="pic" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+          </div>
+          <div class="col-span-full">
+            <label class="block text-sm font-medium text-slate-700">Alamat</label>
+            <textarea name="address" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" rows="2"></textarea>
+          </div>
+          <div class="col-span-full md:col-span-4">
+            <label class="block text-sm font-medium text-slate-700">No. Telepon</label>
+            <input type="text" name="phone" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+          </div>
+          <div class="col-span-full md:col-span-4">
+            <label class="block text-sm font-medium text-slate-700">No. HP</label>
+            <input type="text" name="mobile" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+          </div>
+          <div class="col-span-full md:col-span-4">
+            <label class="block text-sm font-medium text-slate-700">Email</label>
+            <input type="email" name="email" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+          </div>
+          <div class="col-span-full">
+            <label class="block text-sm font-medium text-slate-700">Catatan</label>
+            <textarea name="notes" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" rows="2"></textarea>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-slate-600 text-white hover:bg-slate-700 focus:ring-slate-500 min-h-10 px-3 py-1.5 text-xs" data-modal-close>Batal</button>
+          <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Buat Customer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{{end}}
+{{end}}

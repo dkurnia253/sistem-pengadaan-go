@@ -1,0 +1,667 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"sistem-pengadaan-go/internal/db"
+	"sistem-pengadaan-go/internal/domain"
+)
+
+type PurchasingRepository struct {
+	pool *pgxpool.Pool
+}
+
+func NewPurchasingRepository(pool *pgxpool.Pool) *PurchasingRepository {
+	return &PurchasingRepository{pool: pool}
+}
+
+func (r *PurchasingRepository) ListVendors(ctx context.Context) ([]domain.Vendor, error) {
+	const q = `SELECT id, vendor_code, name FROM cdt.vendors WHERE is_active=TRUE ORDER BY vendor_code`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list PO vendors: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.Vendor
+	for rows.Next() {
+		var v domain.Vendor
+		if err := rows.Scan(&v.ID, &v.VendorCode, &v.Name); err != nil {
+			return nil, err
+		}
+		list = append(list, v)
+	}
+	return list, rows.Err()
+}
+
+func (r *PurchasingRepository) ListPurchaseProducts(ctx context.Context) ([]domain.PurchaseProductOption, error) {
+	const q = `
+		SELECT p.id, p.product_code, p.name, p.vendor_id, v.vendor_code, v.name,
+		       COALESCE(pp.buy_price, 0)
+		FROM cdt.products p
+		JOIN cdt.vendors v ON v.id=p.vendor_id
+		LEFT JOIN cdt.product_prices pp ON pp.product_id=p.id
+		WHERE p.is_active=TRUE AND v.is_active=TRUE
+		ORDER BY p.product_code`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list PO products: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.PurchaseProductOption
+	for rows.Next() {
+		var p domain.PurchaseProductOption
+		if err := rows.Scan(&p.ID, &p.ProductCode, &p.Name, &p.VendorID, &p.VendorCode, &p.VendorName, &p.BuyPrice); err != nil {
+			return nil, err
+		}
+		list = append(list, p)
+	}
+	return list, rows.Err()
+}
+
+func (r *PurchasingRepository) ListActiveSalesOrders(ctx context.Context) ([]domain.SalesOrderOption, error) {
+	const q = `
+		SELECT s.id, s.so_number, s.so_date, c.name
+		FROM cdt.sales_orders s
+		JOIN cdt.customers c ON c.id=s.customer_id
+		WHERE s.status='Active'
+		ORDER BY s.so_date DESC, s.so_number DESC`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list active SO: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.SalesOrderOption
+	for rows.Next() {
+		var s domain.SalesOrderOption
+		if err := rows.Scan(&s.ID, &s.Number, &s.Date, &s.Customer); err != nil {
+			return nil, err
+		}
+		list = append(list, s)
+	}
+	return list, rows.Err()
+}
+
+func (r *PurchasingRepository) ListPurchaseOrders(ctx context.Context) ([]domain.PurchaseOrder, error) {
+	const q = `
+		SELECT po.id, po.po_number, po.po_date, po.po_type, COALESCE(po.so_id,0),
+		       COALESCE(s.so_number,''), po.vendor_id, v.vendor_code, v.name,
+		       po.approval_status, po.receipt_status, po.total_amount,
+		       po.cancel_reason, po.notes, po.created_at, po.updated_at
+		FROM cdt.purchase_orders po
+		JOIN cdt.vendors v ON v.id=po.vendor_id
+		LEFT JOIN cdt.sales_orders s ON s.id=po.so_id
+		ORDER BY po.po_date DESC, po.po_number DESC`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list purchase orders: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.PurchaseOrder
+	for rows.Next() {
+		var po domain.PurchaseOrder
+		if err := rows.Scan(&po.ID, &po.PONumber, &po.PODate, &po.POType, &po.SOID, &po.SONumber,
+			&po.VendorID, &po.VendorCode, &po.VendorName, &po.ApprovalStatus, &po.ReceiptStatus,
+			&po.TotalAmount, &po.CancelReason, &po.Notes, &po.CreatedAt, &po.UpdatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, po)
+	}
+	return list, rows.Err()
+}
+
+func (r *PurchasingRepository) GetPurchaseOrder(ctx context.Context, id int64) (*domain.PurchaseOrder, error) {
+	const poQ = `
+		SELECT po.id, po.po_number, po.po_date, po.po_type, COALESCE(po.so_id,0),
+		       COALESCE(s.so_number,''), po.vendor_id, v.vendor_code, v.name,
+		       po.approval_status, po.receipt_status, po.total_amount,
+		       po.cancel_reason, po.notes, COALESCE(po.approved_by,0), po.approved_at,
+		       po.created_at, po.updated_at
+		FROM cdt.purchase_orders po
+		JOIN cdt.vendors v ON v.id=po.vendor_id
+		LEFT JOIN cdt.sales_orders s ON s.id=po.so_id
+		WHERE po.id=$1`
+	po := &domain.PurchaseOrder{}
+	err := r.pool.QueryRow(ctx, poQ, id).Scan(
+		&po.ID, &po.PONumber, &po.PODate, &po.POType, &po.SOID, &po.SONumber, &po.VendorID,
+		&po.VendorCode, &po.VendorName, &po.ApprovalStatus, &po.ReceiptStatus, &po.TotalAmount,
+		&po.CancelReason, &po.Notes, &po.ApprovedBy, &po.ApprovedAt, &po.CreatedAt, &po.UpdatedAt,
+	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get purchase order: %w", err)
+	}
+	items, err := r.ListPurchaseOrderItems(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	po.Items = items
+	return po, nil
+}
+
+func (r *PurchasingRepository) ListPurchaseOrderItems(ctx context.Context, poID int64) ([]domain.PurchaseOrderItem, error) {
+	const q = `
+		SELECT i.id,i.po_id,i.product_id,p.product_code,p.name,
+		       i.qty,i.received_good_qty,i.received_defective_qty,i.unit_buy_price,i.subtotal
+		FROM cdt.purchase_order_items i
+		JOIN cdt.products p ON p.id=i.product_id
+		WHERE i.po_id=$1
+		ORDER BY i.id`
+	rows, err := r.pool.Query(ctx, q, poID)
+	if err != nil {
+		return nil, fmt.Errorf("list PO items: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.PurchaseOrderItem
+	for rows.Next() {
+		var i domain.PurchaseOrderItem
+		if err := rows.Scan(&i.ID, &i.POID, &i.ProductID, &i.ProductCode, &i.ProductName,
+			&i.Qty, &i.ReceivedGoodQty, &i.ReceivedDefective, &i.UnitBuyPrice, &i.Subtotal); err != nil {
+			return nil, err
+		}
+		list = append(list, i)
+	}
+	return list, rows.Err()
+}
+
+func (r *PurchasingRepository) CreatePurchaseOrder(ctx context.Context, po *domain.PurchaseOrder, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		if po.POType == "SO_LINKED" {
+			var active bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_orders WHERE id=$1 AND status='Active')`, po.SOID).Scan(&active)
+			if err != nil {
+				return err
+			}
+			if !active {
+				return fmt.Errorf("Sales Order tidak aktif")
+			}
+		}
+		number, err := db.NextDocumentNumber(ctx, tx, "PO", db.NowWIB(), 4)
+		if err != nil {
+			return err
+		}
+		po.PONumber = number
+		po.PODate = db.NowWIB()
+		var soID any
+		if po.POType == "SO_LINKED" {
+			soID = po.SOID
+		} else {
+			soID = nil
+		}
+		const q = `
+			INSERT INTO cdt.purchase_orders
+			  (po_number,po_date,po_type,so_id,vendor_id,approval_status,receipt_status,total_amount,notes,created_by,updated_by)
+			VALUES ($1,$2,$3,$4,$5,'Pending','Open',$6,$7,$8,$8)
+			RETURNING id, created_at, updated_at`
+		if err := tx.QueryRow(ctx, q, po.PONumber, po.PODate, po.POType, soID, po.VendorID, po.TotalAmount, po.Notes, actorID).
+			Scan(&po.ID, &po.CreatedAt, &po.UpdatedAt); err != nil {
+			return fmt.Errorf("create purchase order: %w", err)
+		}
+		for i := range po.Items {
+			item := &po.Items[i]
+			item.Subtotal = float64(item.Qty) * item.UnitBuyPrice
+			const iq = `
+				INSERT INTO cdt.purchase_order_items
+				  (po_id,product_id,qty,unit_buy_price,subtotal)
+				VALUES ($1,$2,$3,$4,$5) RETURNING id`
+			if err := tx.QueryRow(ctx, iq, po.ID, item.ProductID, item.Qty, item.UnitBuyPrice, item.Subtotal).Scan(&item.ID); err != nil {
+				return fmt.Errorf("create PO item: %w", err)
+			}
+		}
+		return nil
+	})
+}
+
+func (r *PurchasingRepository) UpdatePurchaseOrder(ctx context.Context, po *domain.PurchaseOrder, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		if po.POType == "SO_LINKED" {
+			var active bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_orders WHERE id=$1 AND status='Active')`, po.SOID).Scan(&active)
+			if err != nil {
+				return err
+			}
+			if !active {
+				return fmt.Errorf("Sales Order tidak aktif")
+			}
+		}
+		var approval, receipt string
+		err := tx.QueryRow(ctx, `SELECT approval_status,receipt_status FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, po.ID).Scan(&approval, &receipt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if approval == "Approved" || approval == "Cancelled" || receipt == "Completed" {
+			return fmt.Errorf("PO tidak dapat diedit pada status saat ini")
+		}
+		var rnCount int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM cdt.receive_notes WHERE po_id=$1 AND status='Posted'`, po.ID).Scan(&rnCount); err != nil {
+			return err
+		}
+		if rnCount > 0 {
+			return fmt.Errorf("PO tidak dapat diedit karena sudah memiliki Receive Note aktif")
+		}
+		var soID any
+		if po.POType == "SO_LINKED" {
+			soID = po.SOID
+		} else {
+			soID = nil
+		}
+		ct, err := tx.Exec(ctx, `UPDATE cdt.purchase_orders SET po_type=$1,so_id=$2,vendor_id=$3,total_amount=$4,notes=$5,updated_at=NOW(),updated_by=$6 WHERE id=$7`,
+			po.POType, soID, po.VendorID, po.TotalAmount, po.Notes, actorID, po.ID)
+		if err != nil {
+			return err
+		}
+		if ct.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM cdt.purchase_order_items WHERE po_id=$1`, po.ID); err != nil {
+			return err
+		}
+		for i := range po.Items {
+			item := &po.Items[i]
+			item.Subtotal = float64(item.Qty) * item.UnitBuyPrice
+			if _, err := tx.Exec(ctx, `INSERT INTO cdt.purchase_order_items (po_id,product_id,qty,unit_buy_price,subtotal) VALUES ($1,$2,$3,$4,$5)`,
+				po.ID, item.ProductID, item.Qty, item.UnitBuyPrice, item.Subtotal); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (r *PurchasingRepository) SetPurchaseOrderStatus(ctx context.Context, id int64, status string, actorID int64) error {
+	if status != "Approved" && status != "Rejected" {
+		return fmt.Errorf("status approval tidak valid")
+	}
+	ct, err := r.pool.Exec(ctx, `
+		UPDATE cdt.purchase_orders
+		SET approval_status=$1,
+		    approved_by=$2,
+		    approved_at=NOW(),
+		    updated_at=NOW(),updated_by=$2
+		WHERE id=$3 AND approval_status IN ('Pending','Rejected')`,
+		status, actorID, id)
+	if err != nil {
+		return fmt.Errorf("update PO status: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *PurchasingRepository) CancelPurchaseOrder(ctx context.Context, id int64, reason string, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var approval, receipt string
+		err := tx.QueryRow(ctx, `SELECT approval_status,receipt_status FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, id).Scan(&approval, &receipt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if receipt == "Completed" {
+			return fmt.Errorf("PO Completed tidak dapat dibatalkan")
+		}
+		var activeRN int
+		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM cdt.receive_notes WHERE po_id=$1 AND status='Posted'`, id).Scan(&activeRN); err != nil {
+			return err
+		}
+		if activeRN > 0 {
+			return fmt.Errorf("PO tidak dapat dibatalkan karena memiliki Receive Note aktif")
+		}
+		ct, err := tx.Exec(ctx, `UPDATE cdt.purchase_orders SET approval_status='Cancelled',cancel_reason=$1,updated_at=NOW(),updated_by=$2 WHERE id=$3`, reason, actorID, id)
+		if err != nil {
+			return err
+		}
+		if ct.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+}
+
+func (r *PurchasingRepository) ListEligiblePurchaseOrders(ctx context.Context) ([]domain.PurchaseOrder, error) {
+	const q = `
+		SELECT po.id, po.po_number, po.po_date, po.po_type, COALESCE(po.so_id,0),
+		       COALESCE(s.so_number,''), po.vendor_id, v.vendor_code, v.name,
+		       po.approval_status, po.receipt_status, po.total_amount,
+		       po.cancel_reason, po.notes, po.created_at, po.updated_at
+		FROM cdt.purchase_orders po
+		JOIN cdt.vendors v ON v.id=po.vendor_id
+		LEFT JOIN cdt.sales_orders s ON s.id=po.so_id
+		WHERE po.approval_status='Approved' AND po.receipt_status<> 'Completed'
+		ORDER BY po.po_date DESC, po.po_number DESC`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list eligible PO: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.PurchaseOrder
+	for rows.Next() {
+		var po domain.PurchaseOrder
+		if err := rows.Scan(&po.ID, &po.PONumber, &po.PODate, &po.POType, &po.SOID, &po.SONumber,
+			&po.VendorID, &po.VendorCode, &po.VendorName, &po.ApprovalStatus, &po.ReceiptStatus,
+			&po.TotalAmount, &po.CancelReason, &po.Notes, &po.CreatedAt, &po.UpdatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, po)
+	}
+	return list, rows.Err()
+}
+
+func (r *PurchasingRepository) ListReceiveNotes(ctx context.Context) ([]domain.ReceiveNote, error) {
+	const q = `
+		SELECT rn.id,rn.rn_number,rn.rn_date,rn.po_id,po.po_number,rn.status,
+		       rn.cancel_reason,rn.notes,rn.surat_jalan_vendor,rn.created_at,rn.updated_at
+		FROM cdt.receive_notes rn
+		JOIN cdt.purchase_orders po ON po.id=rn.po_id
+		ORDER BY rn.rn_date DESC,rn.rn_number DESC`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list receive notes: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.ReceiveNote
+	for rows.Next() {
+		var rn domain.ReceiveNote
+		if err := rows.Scan(&rn.ID, &rn.RNNumber, &rn.RNDate, &rn.POID, &rn.PONumber, &rn.Status,
+			&rn.CancelReason, &rn.Notes, &rn.SuratJalanVendor, &rn.CreatedAt, &rn.UpdatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, rn)
+	}
+	return list, rows.Err()
+}
+
+func (r *PurchasingRepository) GetReceiveNote(ctx context.Context, id int64) (*domain.ReceiveNote, error) {
+	const q = `
+		SELECT rn.id,rn.rn_number,rn.rn_date,rn.po_id,po.po_number,rn.status,
+		       rn.cancel_reason,rn.notes,rn.surat_jalan_vendor,rn.created_at,rn.updated_at
+		FROM cdt.receive_notes rn
+		JOIN cdt.purchase_orders po ON po.id=rn.po_id
+		WHERE rn.id=$1`
+	rn := &domain.ReceiveNote{}
+	err := r.pool.QueryRow(ctx, q, id).Scan(&rn.ID, &rn.RNNumber, &rn.RNDate, &rn.POID, &rn.PONumber, &rn.Status,
+		&rn.CancelReason, &rn.Notes, &rn.SuratJalanVendor, &rn.CreatedAt, &rn.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get receive note: %w", err)
+	}
+	const iq = `
+		SELECT i.id,i.rn_id,i.po_item_id,i.product_id,p.product_code,p.name,i.good_qty,i.defective_qty
+		FROM cdt.receive_note_items i
+		JOIN cdt.products p ON p.id=i.product_id
+		WHERE i.rn_id=$1
+		ORDER BY i.id`
+	rows, err := r.pool.Query(ctx, iq, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i domain.ReceiveNoteItem
+		if err := rows.Scan(&i.ID, &i.RNID, &i.POItemID, &i.ProductID, &i.ProductCode, &i.ProductName, &i.GoodQty, &i.DefectiveQty); err != nil {
+			return nil, err
+		}
+		rn.Items = append(rn.Items, i)
+	}
+	return rn, rows.Err()
+}
+
+func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64, suratJalan, notes string, items []domain.ReceiveNoteItem, actorID int64) (*domain.ReceiveNote, error) {
+	rn := &domain.ReceiveNote{}
+	err := db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var approval, receipt string
+		err := tx.QueryRow(ctx, `SELECT approval_status,receipt_status FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, poID).Scan(&approval, &receipt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if approval != "Approved" {
+			return fmt.Errorf("Purchase Order belum Approved")
+		}
+		if receipt == "Completed" {
+			return fmt.Errorf("Purchase Order sudah Completed")
+		}
+
+		number, err := db.NextDocumentNumber(ctx, tx, "RN", db.NowWIB(), 4)
+		if err != nil {
+			return err
+		}
+		rn.RNNumber = number
+		rn.RNDate = db.NowWIB()
+		rn.POID = poID
+		rn.Status = "Posted"
+		rn.SuratJalanVendor = suratJalan
+		rn.Notes = notes
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO cdt.receive_notes (rn_number,rn_date,po_id,status,surat_jalan_vendor,notes,created_by,updated_by)
+			VALUES ($1,$2,$3,'Posted',$4,$5,$6,$6)
+			RETURNING id,created_at,updated_at`,
+			number, rn.RNDate, poID, suratJalan, notes, actorID).Scan(&rn.ID, &rn.CreatedAt, &rn.UpdatedAt); err != nil {
+			return err
+		}
+
+		for i := range items {
+			item := &items[i]
+			if item.GoodQty < 0 || item.DefectiveQty < 0 {
+				return fmt.Errorf("qty tidak boleh negatif")
+			}
+			if item.GoodQty+item.DefectiveQty <= 0 {
+				continue
+			}
+			var receivedGood, receivedDefective, qty, productID int
+			err := tx.QueryRow(ctx, `
+				SELECT received_good_qty,received_defective_qty,qty,product_id
+				FROM cdt.purchase_order_items WHERE id=$1 AND po_id=$2 FOR UPDATE`,
+				item.POItemID, poID).Scan(&receivedGood, &receivedDefective, &qty, &productID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("PO item tidak valid")
+			}
+			if err != nil {
+				return err
+			}
+			receivedTotal := item.GoodQty + item.DefectiveQty
+			if receivedTotal > qty-receivedGood-receivedDefective {
+				return fmt.Errorf("qty penerimaan melebihi sisa PO untuk produk ID %d", productID)
+			}
+
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.warehouse_stocks (product_id,good_qty,defective_qty,reserved_qty)
+				VALUES ($1,0,0,0) ON CONFLICT (product_id) DO NOTHING`, productID); err != nil {
+				return err
+			}
+			var goodStock, defectiveStock, reservedStock int
+			if err := tx.QueryRow(ctx, `
+				SELECT good_qty,defective_qty,reserved_qty FROM cdt.warehouse_stocks
+				WHERE product_id=$1 FOR UPDATE`, productID).Scan(&goodStock, &defectiveStock, &reservedStock); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE cdt.warehouse_stocks SET good_qty=good_qty+$1,defective_qty=defective_qty+$2,updated_at=NOW()
+				WHERE product_id=$3`, item.GoodQty, item.DefectiveQty, productID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE cdt.purchase_order_items SET received_good_qty=received_good_qty+$1,received_defective_qty=received_defective_qty+$2
+				WHERE id=$3`, item.GoodQty, item.DefectiveQty, item.POItemID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.receive_note_items (rn_id,po_item_id,product_id,good_qty,defective_qty)
+				VALUES ($1,$2,$3,$4,$5)`, rn.ID, item.POItemID, productID, item.GoodQty, item.DefectiveQty); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.stock_movements (product_id,ref_type,ref_id,good_delta,defective_delta,reserved_delta,notes,created_by)
+				VALUES ($1,'RN',$2,$3,$4,0,$5,$6)`,
+				productID, rn.ID, item.GoodQty, item.DefectiveQty, fmt.Sprintf("Receive Note %s", rn.RNNumber), actorID); err != nil {
+				return err
+			}
+		}
+		if err := r.recalculatePOReceipt(ctx, tx, poID); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	rn.Items = items
+	return rn, nil
+}
+
+func (r *PurchasingRepository) recalculatePOReceipt(ctx context.Context, tx pgx.Tx, poID int64) error {
+	var qtyCount, completeCount int
+	err := tx.QueryRow(ctx, `
+		SELECT COUNT(*),
+		       COUNT(*) FILTER (WHERE received_good_qty+received_defective_qty>=qty)
+		FROM cdt.purchase_order_items WHERE po_id=$1`, poID).Scan(&qtyCount, &completeCount)
+	if err != nil {
+		return err
+	}
+	status := "Open"
+	if qtyCount > 0 {
+		var received int
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(SUM(received_good_qty+received_defective_qty),0) FROM cdt.purchase_order_items WHERE po_id=$1`, poID).Scan(&received); err != nil {
+			return err
+		}
+		if received > 0 {
+			if completeCount == qtyCount {
+				status = "Completed"
+			} else {
+				status = "Partial"
+			}
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE cdt.purchase_orders SET receipt_status=$1,updated_at=NOW() WHERE id=$2`, status, poID)
+	return err
+}
+
+func (r *PurchasingRepository) CancelReceiveNote(ctx context.Context, id int64, reason string, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var status, poID int64
+		var rnStatus string
+		err := tx.QueryRow(ctx, `SELECT id,po_id,status FROM cdt.receive_notes WHERE id=$1 FOR UPDATE`, id).Scan(&status, &poID, &rnStatus)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if rnStatus == "Cancelled" {
+			return fmt.Errorf("Receive Note sudah dibatalkan")
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT i.po_item_id,i.product_id,i.good_qty,i.defective_qty
+			FROM cdt.receive_note_items i WHERE i.rn_id=$1`, id)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		type reverseItem struct{ poItemID, productID, goodQty, defectiveQty int }
+		var reversals []reverseItem
+		for rows.Next() {
+			var v reverseItem
+			if err := rows.Scan(&v.poItemID, &v.productID, &v.goodQty, &v.defectiveQty); err != nil {
+				return err
+			}
+			reversals = append(reversals, v)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, v := range reversals {
+			if v.goodQty > 0 {
+				var good, reserved int
+				if err := tx.QueryRow(ctx, `SELECT good_qty,reserved_qty FROM cdt.warehouse_stocks WHERE product_id=$1 FOR UPDATE`, v.productID).Scan(&good, &reserved); err != nil {
+					return err
+				}
+				if good-reserved < v.goodQty {
+					return fmt.Errorf("stock tersedia tidak cukup untuk membatalkan RN pada produk ID %d", v.productID)
+				}
+			}
+		}
+		for _, v := range reversals {
+			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET good_qty=good_qty-$1,defective_qty=GREATEST(defective_qty-$2,0),updated_at=NOW() WHERE product_id=$3`,
+				v.goodQty, v.defectiveQty, v.productID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE cdt.purchase_order_items SET received_good_qty=GREATEST(received_good_qty-$1,0),received_defective_qty=GREATEST(received_defective_qty-$2,0) WHERE id=$3`,
+				v.goodQty, v.defectiveQty, v.poItemID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO cdt.stock_movements (product_id,ref_type,ref_id,good_delta,defective_delta,reserved_delta,notes,created_by)
+				VALUES ($1,'RN_CANCEL',$2,$3,$4,0,$5,$6)`,
+				v.productID, id, -v.goodQty, -v.defectiveQty, reason, actorID); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE cdt.receive_notes SET status='Cancelled',cancel_reason=$1,updated_at=NOW(),updated_by=$2 WHERE id=$3`, reason, actorID, id); err != nil {
+			return err
+		}
+		if err := r.recalculatePOReceipt(ctx, tx, poID); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
+func (r *PurchasingRepository) ListWarehouseStocks(ctx context.Context) ([]domain.WarehouseStock, error) {
+	const q = `
+		SELECT p.id,p.product_code,p.name,v.vendor_code,v.name,
+		       COALESCE(w.good_qty,0),COALESCE(w.defective_qty,0),COALESCE(w.reserved_qty,0),
+		       COALESCE(w.good_qty,0)-COALESCE(w.reserved_qty,0),
+		       COALESCE(w.updated_at,NOW())
+		FROM cdt.products p
+		JOIN cdt.vendors v ON v.id=p.vendor_id
+		LEFT JOIN cdt.warehouse_stocks w ON w.product_id=p.id
+		WHERE p.is_active=TRUE
+		ORDER BY p.product_code`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list warehouse stock: %w", err)
+	}
+	defer rows.Close()
+	var list []domain.WarehouseStock
+	for rows.Next() {
+		var s domain.WarehouseStock
+		if err := rows.Scan(&s.ProductID, &s.ProductCode, &s.ProductName, &s.VendorCode, &s.VendorName, &s.GoodQty, &s.DefectiveQty, &s.ReservedQty, &s.AvailableQty, &s.UpdatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, s)
+	}
+	return list, rows.Err()
+}
+
+func (r *PurchasingRepository) ListStockMovements(ctx context.Context, productID int64) ([]domain.StockMovement, error) {
+	const q = `SELECT id,product_id,ref_type,ref_id,good_delta,defective_delta,reserved_delta,notes,created_at FROM cdt.stock_movements WHERE product_id=$1 ORDER BY created_at DESC,id DESC LIMIT 20`
+	rows, err := r.pool.Query(ctx, q, productID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []domain.StockMovement
+	for rows.Next() {
+		var m domain.StockMovement
+		if err := rows.Scan(&m.ID, &m.ProductID, &m.RefType, &m.RefID, &m.GoodDelta, &m.DefectiveDelta, &m.ReservedDelta, &m.Notes, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		list = append(list, m)
+	}
+	return list, rows.Err()
+}

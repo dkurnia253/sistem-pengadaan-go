@@ -1,0 +1,22 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3 page-header">
+  <div><h4 class="mb-0">Stock Gudang</h4><small class="text-slate-500">Real-time stock baik, rusak, reserve, dan tersedia</small></div>
+</div>
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+  <div class="max-w-full overflow-x-auto overscroll-x-contain">
+    <table class="w-full text-left text-sm text-sm table-hover align-middle mb-0">
+      <thead class="bg-slate-50 text-slate-700"><tr><th>Kode Produk</th><th>Nama Produk</th><th>Vendor</th><th class="text-right">Stock Baik</th><th class="text-right">Stock Rusak</th><th class="text-right">Stock Reserve</th><th class="text-right">Stock Available</th></tr></thead>
+      <tbody>
+      {{range .Stocks}}
+      <tr>
+        <td class="font-semibold whitespace-nowrap">{{.ProductCode}}</td><td>{{.ProductName}}</td>
+        <td>{{.VendorCode}} — {{.VendorName}}</td>
+        <td class="text-right">{{.GoodQty}}</td><td class="text-right">{{.DefectiveQty}}</td><td class="text-right">{{.ReservedQty}}</td>
+        <td class="text-right font-semibold {{if gt .AvailableQty 0}}text-emerald-700{{else}}text-red-600{{end}}">{{.AvailableQty}}</td>
+      </tr>
+      {{else}}<tr><td colspan="7" class="text-center text-slate-500 py-4">Belum ada produk aktif</td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}

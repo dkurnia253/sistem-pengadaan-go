@@ -1,0 +1,61 @@
+{{define "content"}}
+<h4 class="mb-4">User Profile</h4>
+
+<div class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-4">
+  <div class="col-span-full lg:col-span-7">
+    <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+      <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Informasi Akun &amp; Biodata</div>
+      <div class="p-5">
+        <form method="post" action="/profile">
+          <div class="mb-3">
+            <label class="block text-sm font-medium text-slate-700">Role Aktif</label>
+            <input type="text" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.User.RoleName}} ({{.User.RoleCode}})" disabled>
+          </div>
+          <div class="mb-3">
+            <label class="block text-sm font-medium text-slate-700">Username (Login)</label>
+            <input type="text" name="username" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.User.Username}}" minlength="3" required>
+          </div>
+          <div class="mb-3">
+            <label class="block text-sm font-medium text-slate-700">Nama Lengkap</label>
+            <input type="text" name="full_name" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.User.FullName}}">
+          </div>
+          <div class="grid grid-cols-1 gap-3 md:grid-cols-12">
+            <div class="col-span-full md:col-span-6 mb-3">
+              <label class="block text-sm font-medium text-slate-700">Email</label>
+              <input type="email" name="email" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.User.Email}}">
+            </div>
+            <div class="col-span-full md:col-span-6 mb-3">
+              <label class="block text-sm font-medium text-slate-700">No. Telepon</label>
+              <input type="text" name="phone" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.User.Phone}}">
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="block text-sm font-medium text-slate-700">Jabatan / Bio</label>
+            <input type="text" name="bio_title" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.User.BioTitle}}">
+          </div>
+          <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500">Simpan Profil</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-span-full lg:col-span-5">
+    <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+      <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Ubah Password</div>
+      <div class="p-5">
+        <form method="post" action="/profile/password">
+          <div class="mb-3">
+            <label class="block text-sm font-medium text-slate-700">Password Saat Ini</label>
+            <input type="password" name="current_password" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required>
+          </div>
+          <div class="mb-3">
+            <label class="block text-sm font-medium text-slate-700">Password Baru (min. 8 karakter)</label>
+            <input type="password" name="new_password" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" minlength="8" required>
+          </div>
+          <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-amber-500 text-white hover:bg-amber-600 focus:ring-amber-500">Ganti Password</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}

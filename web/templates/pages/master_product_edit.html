@@ -1,0 +1,49 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3">
+  <div>
+    <h4 class="mb-0">Edit Produk</h4>
+    <small class="text-slate-500 font-semibold">{{.Product.ProductCode}}</small>
+  </div>
+  <a href="/master/products" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400 min-h-10 px-3 py-1.5 text-xs">Kembali</a>
+</div>
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+  <div class="p-5">
+    <form method="post" action="/master/products/{{.Product.ID}}/update">
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+        <div class="col-span-full md:col-span-6">
+          <label class="block text-sm font-medium text-slate-700">Kode Produk</label>
+          <input type="text" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.Product.ProductCode}}" disabled>
+        </div>
+        <div class="col-span-full md:col-span-6">
+          <label class="block text-sm font-medium text-slate-700">Nama Produk <span class="text-red-600">*</span></label>
+          <input type="text" name="name" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.Product.Name}}" required>
+        </div>
+        <div class="col-span-full">
+          <label class="block text-sm font-medium text-slate-700">Vendor <span class="text-red-600">*</span></label>
+          <select name="vendor_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required>
+            <option value="">— Pilih Vendor —</option>
+            {{$selectedVendor := .Product.VendorID}}
+            {{range .Vendors}}
+            <option value="{{.ID}}" {{if eq .ID $selectedVendor}}selected{{end}}>
+              {{.VendorCode}} — {{.Name}}
+            </option>
+            {{end}}
+          </select>
+        </div>
+        <div class="col-span-full md:col-span-6">
+          <label class="block text-sm font-medium text-slate-700">Kategori</label>
+          <input type="text" name="category" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.Product.Category}}">
+        </div>
+        <div class="col-span-full md:col-span-6">
+          <label class="block text-sm font-medium text-slate-700">Satuan</label>
+          <input type="text" name="unit" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{.Product.Unit}}">
+        </div>
+      </div>
+      <div class="mt-3">
+        <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Simpan Perubahan</button>
+        <a href="/master/products" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400 min-h-10 px-3 py-1.5 text-xs ml-2">Batal</a>
+      </div>
+    </form>
+  </div>
+</div>
+{{end}}

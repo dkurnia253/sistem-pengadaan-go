@@ -1,0 +1,53 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-4">
+  <div>
+    <h4 class="mb-0">Per-User ACL Override</h4>
+    <small class="text-slate-500">User: <strong>{{.TargetUser.Username}}</strong> (Role: {{.TargetUser.RoleCode}})</small>
+  </div>
+  <a href="/acl/users" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400 min-h-10 px-3 py-1.5 text-xs">Kembali ke Master User</a>
+</div>
+
+<form method="post" action="/acl/users/{{.TargetUser.ID}}/overrides">
+  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+    <div class="max-w-full overflow-x-auto overscroll-x-contain">
+      <table class="w-full text-left text-sm text-sm table-bordered align-middle mb-0">
+        <thead class="bg-slate-50 text-slate-700">
+          <tr>
+            <th>Group</th>
+            <th>Modul</th>
+            <th>Create</th>
+            <th>Read</th>
+            <th>Update</th>
+            <th>Cancel</th>
+            <th>Delete</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Overrides}}
+          <tr>
+            <td class="text-slate-500 text-xs">{{.MenuGroup}}</td>
+            <td class="font-semibold">{{.ModuleName}}</td>
+            <td>{{template "override_select" dict "Name" (printf "ov_%s_create" .ModuleCode) "Val" .Create}}</td>
+            <td>{{template "override_select" dict "Name" (printf "ov_%s_read" .ModuleCode) "Val" .Read}}</td>
+            <td>{{template "override_select" dict "Name" (printf "ov_%s_update" .ModuleCode) "Val" .Update}}</td>
+            <td>{{template "override_select" dict "Name" (printf "ov_%s_cancel" .ModuleCode) "Val" .Cancel}}</td>
+            <td>{{template "override_select" dict "Name" (printf "ov_%s_delete" .ModuleCode) "Val" .Delete}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <div class="border-t border-slate-200 bg-white px-5 py-4 bg-white text-right">
+      <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Simpan User Override</button>
+    </div>
+  </div>
+</form>
+{{end}}
+
+{{define "override_select"}}
+<select name="{{.Name}}" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+  <option value="inherit" {{if eq (ptrBoolStr .Val) "inherit"}}selected{{end}}>Ikuti Role</option>
+  <option value="allow" {{if eq (ptrBoolStr .Val) "allow"}}selected{{end}}>Allow</option>
+  <option value="deny" {{if eq (ptrBoolStr .Val) "deny"}}selected{{end}}>Deny</option>
+</select>
+{{end}}

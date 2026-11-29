@@ -1,0 +1,16 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-4 page-header">
+  <div><h4 class="mb-0">Dashboard Penjualan</h4><small class="text-slate-500">Ringkasan kontrak, invoice, dan pembayaran</small></div>
+  <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-blue-100 text-blue-800">{{.User.RoleCode}}</span>
+</div>
+<div class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3 mb-4">
+  <div class="col-span-full md:col-span-3"><div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm h-full"><div class="p-5"><small class="text-slate-500">Omzet Kontrak SO</small><h5 class="mb-0">Rp {{printf "%.0f" .Dashboard.ContractAmount}}</h5></div></div></div>
+  <div class="col-span-full md:col-span-3"><div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm h-full"><div class="p-5"><small class="text-slate-500">Omzet Invoice Terbit</small><h5 class="mb-0">Rp {{printf "%.0f" .Dashboard.IssuedAmount}}</h5></div></div></div>
+  <div class="col-span-full md:col-span-3"><div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm h-full"><div class="p-5"><small class="text-slate-500">Omzet Cair Lunas</small><h5 class="mb-0">Rp {{printf "%.0f" .Dashboard.SettledAmount}}</h5></div></div></div>
+  <div class="col-span-full md:col-span-3"><div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm h-full"><div class="p-5"><small class="text-slate-500">Invoice Menunggu SP2D</small><h5 class="mb-0">{{.Dashboard.PendingCount}} dokumen</h5></div></div></div>
+</div>
+<div class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+  <div class="col-span-full lg:col-span-8"><div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm"><div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Trend Bulanan</div><div class="max-w-full overflow-x-auto overscroll-x-contain"><table class="w-full text-left text-sm text-sm align-middle mb-0"><thead class="bg-slate-50 text-slate-700"><tr><th>Bulan</th><th class="text-right">SO</th><th class="text-right">Invoice Terbit</th><th class="text-right">Cair Lunas</th></tr></thead><tbody>{{range .Dashboard.Monthly}}<tr><td>{{.Month}}</td><td class="text-right">Rp {{printf "%.0f" .ContractAmount}}</td><td class="text-right">Rp {{printf "%.0f" .IssuedAmount}}</td><td class="text-right">Rp {{printf "%.0f" .SettledAmount}}</td></tr>{{else}}<tr><td colspan="4" class="text-slate-500 text-center py-4">Belum ada data</td></tr>{{end}}</tbody></table></div></div></div>
+  <div class="col-span-full lg:col-span-4"><div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm"><div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Status Penagihan</div><div class="p-5">{{range .Dashboard.Billing}}<div class="flex justify-between border-b py-2"><div><strong>{{.Status}}</strong><div class="text-xs text-slate-500">{{.Count}} dokumen</div></div><strong>Rp {{printf "%.0f" .Amount}}</strong></div>{{else}}<div class="text-slate-500">Belum ada invoice</div>{{end}}</div></div></div>
+</div>
+{{end}}

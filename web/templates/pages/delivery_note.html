@@ -1,0 +1,20 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-3 page-header">
+  <div><h4 class="mb-0">Pengiriman / Delivery Note</h4><small class="text-slate-500">Reserve, kirim, dan batalkan pengiriman SO</small></div>
+  {{if canCreate "delivery_note"}}<a href="/warehouse/delivery-notes/create" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500">+ Tambah DN</a>{{end}}
+</div>
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm"><div class="max-w-full overflow-x-auto overscroll-x-contain">
+<table class="w-full text-left text-sm text-sm table-hover align-middle mb-0">
+<thead class="bg-slate-50 text-slate-700"><tr><th>No. DN</th><th>Tanggal</th><th>SO</th><th>Status</th><th>Aksi</th></tr></thead>
+<tbody>
+{{range .DeliveryNotes}}
+<tr><td class="font-semibold whitespace-nowrap">{{.DNNumber}}</td><td>{{.DNDate.Format "02 Jan 2006"}}</td><td>{{.SONumber}}</td>
+<td><span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium {{if eq .Status "Delivered"}}bg-emerald-100 text-emerald-800{{else if eq .Status "Cancelled"}}bg-slate-100 text-slate-700{{else}}bg-amber-100 text-amber-800{{end}}">{{.Status}}</span></td>
+<td>
+{{if and (eq .Status "On Delivery") (canUpdate "delivery_note")}}<form method="post" action="/warehouse/delivery-notes/{{.ID}}/delivered" class="inline"><button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 focus:ring-emerald-500 min-h-10 px-3 py-1.5 text-xs">Delivered</button></form>{{end}}
+{{if and (eq .Status "Delivered") (canCancel "delivery_note")}}<form method="post" action="/warehouse/delivery-notes/{{.ID}}/cancel" class="inline" onsubmit="return submitDNCancel(this)"><input type="hidden" name="cancel_reason"><button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Batalkan</button></form>{{end}}
+</td></tr>
+{{else}}<tr><td colspan="5" class="text-center text-slate-500 py-4">Belum ada Delivery Note</td></tr>{{end}}
+</tbody></table></div></div>
+<script>function submitDNCancel(form){var reason=prompt("Alasan pembatalan DN:");if(!reason||!reason.trim()){alert("Alasan pembatalan wajib diisi.");return false;}form.cancel_reason.value=reason.trim();return true;}</script>
+{{end}}

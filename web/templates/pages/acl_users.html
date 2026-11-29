@@ -1,0 +1,117 @@
+{{define "content"}}
+<div class="flex justify-between items-center mb-4">
+  <div>
+    <h4 class="mb-0">Master User (ACL)</h4>
+    <small class="text-slate-500">Kelola user, status aktif, role, reset password, dan override izin per user</small>
+  </div>
+  <a href="/acl/roles" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Konfigurasi Role Permissions</a>
+</div>
+
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-4">
+  <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Tambah User Baru</div>
+  <div class="p-5">
+    <form method="post" action="/acl/users" class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
+      <div class="col-span-full md:col-span-3">
+        <label class="block text-sm font-medium text-slate-700">Username</label>
+        <input type="text" name="username" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" minlength="3" required>
+      </div>
+      <div class="col-span-full md:col-span-3">
+        <label class="block text-sm font-medium text-slate-700">Password (min. 8)</label>
+        <input type="password" name="password" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" minlength="8" required>
+      </div>
+      <div class="col-span-full md:col-span-3">
+        <label class="block text-sm font-medium text-slate-700">Nama Lengkap</label>
+        <input type="text" name="full_name" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+      </div>
+      <div class="col-span-full md:col-span-3">
+        <label class="block text-sm font-medium text-slate-700">Role</label>
+        <select name="role_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required>
+          {{range .Roles}}
+          <option value="{{.ID}}">{{.Name}} ({{.Code}})</option>
+          {{end}}
+        </select>
+      </div>
+      <div class="col-span-full md:col-span-3">
+        <label class="block text-sm font-medium text-slate-700">Email</label>
+        <input type="email" name="email" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+      </div>
+      <div class="col-span-full md:col-span-3">
+        <label class="block text-sm font-medium text-slate-700">Telepon</label>
+        <input type="text" name="phone" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+      </div>
+      <div class="col-span-full md:col-span-4">
+        <label class="block text-sm font-medium text-slate-700">Jabatan / Bio</label>
+        <input type="text" name="bio_title" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100">
+      </div>
+      <div class="col-span-full md:col-span-2 flex items-end">
+        <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs w-full">Buat User</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
+  <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Daftar User</div>
+  <div class="max-w-full overflow-x-auto overscroll-x-contain">
+    <table class="w-full text-left text-sm text-sm table-hover align-middle mb-0">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr>
+          <th>ID</th>
+          <th>Username</th>
+          <th>Nama Lengkap</th>
+          <th>Role</th>
+          <th>Status</th>
+          <th>Update Role &amp; Status</th>
+          <th>Reset Password</th>
+          <th>Override</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Users}}
+        <tr>
+          <td>{{.ID}}</td>
+          <td class="font-semibold">{{.Username}}</td>
+          <td>{{.FullName}}</td>
+          <td><span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-700">{{.RoleCode}}</span></td>
+          <td>
+            {{if .IsActive}}
+            <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-emerald-100 text-emerald-800">Aktif</span>
+            {{else}}
+            <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-red-100 text-red-800">Nonaktif</span>
+            {{end}}
+          </td>
+          <td>
+            <form method="post" action="/acl/users/{{.ID}}/update" class="flex gap-1 items-center">
+              <input type="hidden" name="full_name" value="{{.FullName}}">
+              <input type="hidden" name="email" value="{{.Email}}">
+              <input type="hidden" name="phone" value="{{.Phone}}">
+              <input type="hidden" name="bio_title" value="{{.BioTitle}}">
+              <select name="role_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 acl-inline-control">
+                {{$currentRole := .RoleID}}
+                {{range $.Roles}}
+                <option value="{{.ID}}" {{if eq .ID $currentRole}}selected{{end}}>{{.Code}}</option>
+                {{end}}
+              </select>
+              <select name="is_active" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 acl-inline-control">
+                <option value="true" {{if .IsActive}}selected{{end}}>Aktif</option>
+                <option value="false" {{if not .IsActive}}selected{{end}}>Nonaktif</option>
+              </select>
+              <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Simpan</button>
+            </form>
+          </td>
+          <td>
+            <form method="post" action="/acl/users/{{.ID}}/reset-password" class="flex gap-1">
+              <input type="password" name="new_password" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 acl-password-control" placeholder="Password baru" minlength="8" required>
+              <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-amber-200 bg-white text-amber-800 hover:bg-amber-50 focus:ring-amber-500 min-h-10 px-3 py-1.5 text-xs">Reset</button>
+            </form>
+          </td>
+          <td>
+            <a href="/acl/users/{{.ID}}/overrides" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-700 bg-white text-slate-800 hover:bg-slate-100 focus:ring-slate-700 min-h-10 px-3 py-1.5 text-xs">ACL Override</a>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
