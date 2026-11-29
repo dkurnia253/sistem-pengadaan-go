@@ -30,6 +30,8 @@ const (
 
 // RoleSuperadmin is the reserved role code with exclusive access to Master User (ACL).
 const RoleSuperadmin = "SUPERADMIN"
+const RoleDirektur = "DIREKTUR"
+const RoleManager = "MANAGER"
 
 // Module represents an application module/menu entry.
 type Module struct {

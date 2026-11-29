@@ -19,6 +19,14 @@ type PurchaseProductOption struct {
 	BuyPrice    float64
 }
 
+type PurchaseOrderItemOption struct {
+	ProductID    int64   `json:"product_id"`
+	ProductCode  string  `json:"product_code"`
+	ProductName  string  `json:"product_name"`
+	Qty          int     `json:"qty"`
+	UnitBuyPrice float64 `json:"unit_buy_price"`
+}
+
 type PurchaseOrderItem struct {
 	ID                int64
 	POID              int64
@@ -48,6 +56,7 @@ type PurchaseOrder struct {
 	ReceiptStatus  string
 	TotalAmount    float64
 	CancelReason   string
+	RejectionReason string
 	Notes          string
 	ApprovedBy     int64
 	ApprovedAt     *time.Time
@@ -65,6 +74,7 @@ type ReceiveNoteItem struct {
 	ProductName  string
 	GoodQty      int
 	DefectiveQty int
+	Notes        string
 	RemainingQty int
 }
 

@@ -3,8 +3,11 @@ package handler
 import (
 	"fmt"
 	"html/template"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 
 	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/middleware"
@@ -53,14 +56,18 @@ func NewRenderer() (*Renderer, error) {
 		// Milestone 3: Purchasing & Warehouse
 		"purchase_order.html",
 		"purchase_order_form.html",
+		"purchase_order_detail.html",
 		"receive_note.html",
 		"receive_note_form.html",
+		"receive_note_detail.html",
 		"warehouse_stock.html",
 		// Milestone 4: Sales & Delivery
 		"sales_order.html",
 		"sales_order_form.html",
+		"sales_order_detail.html",
 		"delivery_note.html",
 		"delivery_note_form.html",
+		"delivery_note_detail.html",
 		"under_development.html",
 		// Milestone 5: Tax, Invoice & Dashboard
 		"master_tax.html",
@@ -187,5 +194,23 @@ func templateFuncs(user *domain.User, perms map[string]domain.PermissionSet) tem
 		},
 		"add": func(a, b int) int { return a + b },
 		"sub": func(a, b int) int { return a - b },
+		"idr":       formatIDR,
 	}
+}
+
+func formatIDR(amount float64) string {
+	rounded := int64(math.Round(math.Abs(amount)))
+	digits := strconv.FormatInt(rounded, 10)
+	var grouped strings.Builder
+	for i, digit := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			grouped.WriteByte('.')
+		}
+		grouped.WriteByte(byte(digit))
+	}
+	sign := ""
+	if math.Signbit(amount) && rounded != 0 {
+		sign = "-"
+	}
+	return sign + "Rp " + grouped.String()
 }

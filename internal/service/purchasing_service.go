@@ -17,6 +17,7 @@ var (
 	ErrInvalidPOQty     = errors.New("qty PO harus lebih dari nol")
 	ErrInvalidRNQty     = errors.New("qty Receive Note tidak valid")
 	ErrCancelReason     = errors.New("alasan pembatalan wajib diisi")
+	ErrRejectReason     = errors.New("alasan penolakan wajib diisi")
 	ErrSORequired       = errors.New("Sales Order wajib dipilih untuk PO SO_LINKED")
 )
 
@@ -26,6 +27,19 @@ type PurchasingService struct {
 
 func NewPurchasingService(repo *repository.PurchasingRepository) *PurchasingService {
 	return &PurchasingService{repo: repo}
+}
+
+func (s *PurchasingService) SearchVendors(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	return s.repo.SearchVendors(ctx, query)
+}
+func (s *PurchasingService) SearchProducts(ctx context.Context, query string, vendorID int64) ([]domain.LookupOption, error) {
+	return s.repo.SearchProducts(ctx, query, vendorID)
+}
+func (s *PurchasingService) SearchActiveSalesOrders(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	return s.repo.SearchActiveSalesOrders(ctx, query)
+}
+func (s *PurchasingService) SearchEligiblePurchaseOrders(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	return s.repo.SearchEligiblePurchaseOrders(ctx, query)
 }
 
 func ValidatePurchaseItems(items []domain.PurchaseOrderItem) error {
@@ -97,6 +111,14 @@ func ValidateReceiveItems(items []domain.ReceiveNoteItem) error {
 	return nil
 }
 
+func ValidatePurchaseOrderRejectionReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return "", ErrRejectReason
+	}
+	return reason, nil
+}
+
 func CalculateAvailableStock(goodQty, reservedQty int) int {
 	available := goodQty - reservedQty
 	if available < 0 {
@@ -113,6 +135,12 @@ func (s *PurchasingService) ListPurchaseProducts(ctx context.Context) ([]domain.
 }
 func (s *PurchasingService) ListActiveSalesOrders(ctx context.Context) ([]domain.SalesOrderOption, error) {
 	return s.repo.ListActiveSalesOrders(ctx)
+}
+func (s *PurchasingService) ListPurchaseOrderItemsFromSO(ctx context.Context, soID, vendorID int64) ([]domain.PurchaseOrderItemOption, error) {
+	if soID <= 0 || vendorID <= 0 {
+		return nil, fmt.Errorf("Sales Order dan vendor wajib dipilih")
+	}
+	return s.repo.ListPurchaseOrderItemsFromSO(ctx, soID, vendorID)
 }
 func (s *PurchasingService) ListPurchaseOrders(ctx context.Context) ([]domain.PurchaseOrder, error) {
 	return s.repo.ListPurchaseOrders(ctx)
@@ -148,13 +176,17 @@ func (s *PurchasingService) CreatePurchaseOrder(ctx context.Context, po *domain.
 	if po.POType == "SO_LINKED" && po.SOID <= 0 {
 		return ErrSORequired
 	}
-	if err := ValidatePurchaseItems(po.Items); err != nil {
-		return err
+	if po.POType == "STOCK_INVENTORY" {
+		if err := ValidatePurchaseItems(po.Items); err != nil {
+			return err
+		}
 	}
 	po.TotalAmount = 0
-	for i := range po.Items {
-		po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
-		po.TotalAmount += po.Items[i].Subtotal
+	if po.POType == "STOCK_INVENTORY" {
+		for i := range po.Items {
+			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
+			po.TotalAmount += po.Items[i].Subtotal
+		}
 	}
 	return s.repo.CreatePurchaseOrder(ctx, po, actorID)
 }
@@ -171,29 +203,30 @@ func (s *PurchasingService) UpdatePurchaseOrder(ctx context.Context, po *domain.
 	if po.POType == "SO_LINKED" && po.SOID <= 0 {
 		return ErrSORequired
 	}
-	if err := ValidatePurchaseItems(po.Items); err != nil {
-		return err
+	if po.POType == "STOCK_INVENTORY" {
+		if err := ValidatePurchaseItems(po.Items); err != nil {
+			return err
+		}
 	}
 	po.TotalAmount = 0
-	for i := range po.Items {
-		po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
-		po.TotalAmount += po.Items[i].Subtotal
+	if po.POType == "STOCK_INVENTORY" {
+		for i := range po.Items {
+			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
+			po.TotalAmount += po.Items[i].Subtotal
+		}
 	}
 	return s.repo.UpdatePurchaseOrder(ctx, po, actorID)
 }
 
 func (s *PurchasingService) ApprovePurchaseOrder(ctx context.Context, id int64, actorID int64) error {
-	return s.repo.SetPurchaseOrderStatus(ctx, id, "Approved", actorID)
+	return s.repo.SetPurchaseOrderStatus(ctx, id, "Approved", "", actorID)
 }
-func (s *PurchasingService) RejectPurchaseOrder(ctx context.Context, id int64, actorID int64) error {
-	return s.repo.SetPurchaseOrderStatus(ctx, id, "Rejected", actorID)
-}
-func (s *PurchasingService) CancelPurchaseOrder(ctx context.Context, id int64, reason string, actorID int64) error {
-	reason = strings.TrimSpace(reason)
-	if reason == "" {
-		return ErrCancelReason
+func (s *PurchasingService) RejectPurchaseOrder(ctx context.Context, id int64, reason string, actorID int64) error {
+	reason, err := ValidatePurchaseOrderRejectionReason(reason)
+	if err != nil {
+		return err
 	}
-	return s.repo.CancelPurchaseOrder(ctx, id, reason, actorID)
+	return s.repo.SetPurchaseOrderStatus(ctx, id, "Rejected", reason, actorID)
 }
 func (s *PurchasingService) CreateReceiveNote(ctx context.Context, poID int64, suratJalan, notes string, items []domain.ReceiveNoteItem, actorID int64) (*domain.ReceiveNote, error) {
 	suratJalan = strings.TrimSpace(suratJalan)
@@ -203,6 +236,9 @@ func (s *PurchasingService) CreateReceiveNote(ctx context.Context, poID int64, s
 	}
 	if err := ValidateReceiveItems(items); err != nil {
 		return nil, err
+	}
+	for i := range items {
+		items[i].Notes = strings.TrimSpace(items[i].Notes)
 	}
 	return s.repo.CreateReceiveNote(ctx, poID, suratJalan, notes, items, actorID)
 }

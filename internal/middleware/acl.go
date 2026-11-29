@@ -39,6 +39,24 @@ func RequirePermission(moduleCode, action string, next http.Handler) http.Handle
 	})
 }
 
+func RequireAnyPermission(moduleCode string, actions []string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user := CurrentUser(r.Context())
+		if user == nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		perms := CurrentPermissions(r.Context())
+		for _, action := range actions {
+			if HasPermission(user, perms, moduleCode, action) {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+		http.Error(w, "403 Forbidden: Anda tidak memiliki izin untuk aksi ini", http.StatusForbidden)
+	})
+}
+
 // HasPermission is a helper for handlers/templates to check ACL.
 func HasPermission(user *domain.User, perms map[string]domain.PermissionSet, moduleCode, action string) bool {
 	if user == nil {

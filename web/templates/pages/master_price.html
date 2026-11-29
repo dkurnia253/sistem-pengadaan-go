@@ -57,13 +57,13 @@
           <td>{{.ProductName}}</td>
           <td class="whitespace-nowrap">{{.VendorCode}}</td>
           <td>{{.VendorName}}</td>
-          <td class="text-right">{{printf "%.0f" .BuyPrice}}</td>
+          <td class="whitespace-nowrap text-right tabular-nums">{{idr .BuyPrice}}</td>
           <td class="text-right">{{printf "%.2f" .MarginPercent}}%</td>
-          <td class="text-right font-semibold">{{printf "%.0f" .SellPrice}}</td>
+          <td class="whitespace-nowrap text-right font-semibold tabular-nums">{{idr .SellPrice}}</td>
           <td class="whitespace-nowrap">
             {{if canDelete "master_price"}}
             <form method="post" action="/master/prices/{{.ProductID}}/delete" class="inline"
-                  onsubmit="return confirm('Hapus harga untuk {{.ProductCode}}?')">
+                  data-confirm-message="Hapus harga untuk {{.ProductCode}}?">
               <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Hapus</button>
             </form>
             {{end}}

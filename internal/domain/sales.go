@@ -35,6 +35,7 @@ type SalesOrder struct {
 	CustomerID     int64
 	CustomerCode   string
 	CustomerName   string
+	CustomerAddress string
 	DeliveryStatus string
 	GrossTotal     float64
 	Status         string
@@ -60,8 +61,12 @@ type DeliveryNote struct {
 	ID           int64
 	DNNumber     string
 	DNDate       time.Time
+	DeliveryDate time.Time
 	SOID         int64
 	SONumber     string
+	CustomerName string
+	CustomerAddress string
+	CourierName  string
 	Status       string
 	DeliveredAt  *time.Time
 	CancelReason string

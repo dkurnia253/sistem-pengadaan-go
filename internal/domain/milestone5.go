@@ -19,6 +19,7 @@ type InvoiceOption struct {
 	Date     time.Time
 	Gross    float64
 	Customer string
+	Items    []SalesOrderItem
 }
 
 type Invoice struct {
@@ -48,14 +49,20 @@ type Invoice struct {
 }
 
 type DashboardData struct {
-	ContractAmount float64
-	IssuedAmount   float64
-	SettledAmount  float64
-	PendingCount   int
-	PendingAmount  float64
-	SettledCount   int
-	Monthly        []DashboardMonth
-	Billing        []BillingStatus
+	ContractAmount   float64
+	IssuedAmount     float64
+	SettledAmount    float64
+	PendingCount     int
+	PendingAmount    float64
+	SettledCount     int
+	NetInvoiceAmount float64
+	ApprovedPOAmount float64
+	GrossProfit      float64
+	NetProfit        float64
+	GrossMargin      float64
+	NetMargin        float64
+	Monthly          []DashboardMonth
+	Billing          []BillingStatus
 }
 
 type DashboardMonth struct {

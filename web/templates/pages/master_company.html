@@ -6,6 +6,11 @@
   {{end}}
 </div>
 
+<section class="mb-4 flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center" aria-label="Logo Perusahaan">
+  <div class="grid h-20 w-20 shrink-0 place-items-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-2xl font-bold tracking-wide text-slate-500" role="img" aria-label="Placeholder logo perusahaan">SP</div>
+  <div><h2 class="font-semibold text-slate-900">Logo Perusahaan</h2><p class="mt-1 text-sm text-slate-600">Placeholder identitas perusahaan. Logo gambar belum diunggah; blok ini akan digunakan sebagai fallback pada detail dokumen.</p></div>
+</section>
+
 <form id="form-company" method="post" action="/master/company">
   <input type="hidden" name="id" value="{{if .Company}}{{.Company.ID}}{{end}}">
   <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-4">

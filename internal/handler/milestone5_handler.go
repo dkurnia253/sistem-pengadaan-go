@@ -139,6 +139,13 @@ func (h *Milestone5Handler) ShowCreateInvoice(w http.ResponseWriter, r *http.Req
 			break
 		}
 	}
+	if selected != nil {
+		selected.Items, err = h.m5.GetEligibleInvoiceItems(r.Context(), selected.ID)
+		if err != nil {
+			http.Error(w, "gagal memuat rincian item SO", http.StatusInternalServerError)
+			return
+		}
+	}
 	h.renderer.RenderPage(w, r, "sales_invoice_form.html", "Tambah Sales Invoice", "sales_invoice", map[string]any{
 		"EligibleSO": options, "Selected": selected, "Tax": tax, "Today": db.NowWIB().Format("2006-01-02"),
 	})

@@ -48,7 +48,7 @@
             {{end}}
             {{if canDelete "master_vendor"}}
             <form method="post" action="/master/vendors/{{.ID}}/delete" class="inline"
-                  onsubmit="return confirm('Hapus vendor {{.Name}}?')">
+                  data-confirm-message="Hapus vendor {{.Name}}?">
               <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Hapus</button>
             </form>
             {{end}}

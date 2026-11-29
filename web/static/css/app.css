@@ -2,6 +2,15 @@ body {
   overflow-x: hidden;
 }
 
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.sidebar :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline-color: #93c5fd;
+}
+
 .main-content,
 .content-body,
 .card,
@@ -161,11 +170,18 @@ table.table-bordered td {
 .nav-group-panel {
   display: grid;
   gap: 0.25rem;
+  max-height: 0;
+  overflow: hidden;
   padding: 0.25rem 0 0.35rem 2.5rem;
+  opacity: 0;
+  visibility: hidden;
+  transition: max-height 180ms ease, opacity 140ms ease, visibility 180ms ease;
 }
 
-.nav-group-panel.hidden {
-  display: none;
+.nav-group-panel.is-expanded {
+  max-height: 32rem;
+  opacity: 1;
+  visibility: visible;
 }
 
 .nav-link {
@@ -197,6 +213,85 @@ table.table-bordered td {
 
 .app-modal.is-open {
   display: flex;
+}
+
+.reason-dialog {
+  width: min(100% - 2rem, 32rem);
+  max-width: 32rem;
+  max-height: min(90vh, 42rem);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 1rem;
+  background: transparent;
+  color: inherit;
+}
+
+.reason-dialog::backdrop {
+  background: rgb(15 23 42 / 58%);
+  backdrop-filter: blur(6px);
+}
+
+.reason-dialog form {
+  overflow: hidden;
+}
+
+.searchable-combobox-input {
+  padding-right: 2.5rem;
+}
+
+.searchable-combobox-list {
+  position: absolute;
+  top: calc(100% + 0.25rem);
+  z-index: 60;
+  max-height: 18rem;
+  width: 100%;
+  overflow-y: auto;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.75rem;
+  background: #fff;
+  box-shadow: 0 12px 24px rgb(15 23 42 / 14%);
+}
+
+.searchable-combobox-list.hidden {
+  display: none;
+}
+
+.searchable-combobox-option {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  border: 0;
+  padding: 0.625rem 0.75rem;
+  background: #fff;
+  color: #0f172a;
+  cursor: pointer;
+  text-align: left;
+}
+
+.searchable-combobox-option:hover,
+.searchable-combobox-option[aria-selected="true"] {
+  background: #eff6ff;
+}
+
+.searchable-combobox-option + .searchable-combobox-option {
+  border-top: 1px solid #f1f5f9;
+}
+
+.so-item-duplicate {
+  background: #fef2f2;
+}
+
+.so-item-duplicate select,
+.so-item-duplicate input {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 1px #dc2626;
+}
+
+.invalid-quantity {
+  border-color: #dc2626 !important;
+  background-color: #fef2f2 !important;
+  box-shadow: 0 0 0 1px #dc2626;
 }
 
 .modal-header {
@@ -269,6 +364,38 @@ table.table-bordered td {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .app-topbar {
+    background: #fff;
+  }
+
+  .reason-dialog::backdrop,
+  .app-modal {
+    backdrop-filter: none;
+  }
+
+  .reason-dialog::backdrop {
+    background: rgb(15 23 42 / 78%);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline-width: 4px;
+  }
+}
+
 @media (min-width: 1024px) {
   .sidebar-collapsed #appSidebar {
     flex: 0 0 5rem;
@@ -299,6 +426,7 @@ table.table-bordered td {
     padding: 0.5rem;
     background: #0f172a;
     box-shadow: 0 16px 32px rgb(15 23 42 / 25%);
+    transition: opacity 140ms ease, visibility 140ms ease;
   }
 
   .sidebar-collapsed .nav-link {

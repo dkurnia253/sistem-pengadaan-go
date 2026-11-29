@@ -1,48 +1,22 @@
 {{define "content"}}
-<div class="flex justify-between items-center mb-3 page-header">
-  <h4 class="mb-0">Tambah Receive Note</h4>
-  <a href="/warehouse/receive-notes" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400">Kembali</a>
-</div>
-<form method="get" action="/warehouse/receive-notes/create" class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm p-5 shadow-sm mb-3 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
-  <div class="col-span-full md:col-span-8">
-    <label class="block text-sm font-medium text-slate-700">Purchase Order Approved</label>
-    <select name="po_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" onchange="this.form.submit()" required>
-      <option value="">— Pilih PO —</option>
-      {{range .PurchaseOrders}}<option value="{{.ID}}" {{if $.PO}}{{if eq $.PO.ID .ID}}selected{{end}}{{end}}>{{.PONumber}} — {{.VendorName}} ({{.ReceiptStatus}})</option>{{end}}
-    </select>
-  </div>
+<div class="page-header mb-5 flex items-center justify-between"><h1 class="text-xl font-semibold tracking-tight text-slate-900">Tambah Receive Note</h1><a href="/warehouse/receive-notes" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Kembali</a></div>
+{{if .FormError}}<div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert" aria-live="polite">{{.FormError}}</div>{{end}}
+<form method="get" action="/warehouse/receive-notes/create" class="mb-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+  <label for="approvedPO" class="mb-1 block text-sm font-medium text-slate-800">Purchase Order Approved</label>
+  <select id="approvedPO" name="po_id" data-searchable data-searchable-label="Cari Purchase Order" data-searchable-url="/api/lookups/receive-notes/purchase-orders" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100" onchange="this.form.submit()" required><option value="">— Pilih PO —</option>{{range .PurchaseOrders}}<option value="{{.ID}}" {{if $.PO}}{{if eq $.PO.ID .ID}}selected{{end}}{{end}}>{{.PONumber}} — {{.VendorName}} ({{.ReceiptStatus}})</option>{{end}}</select>
 </form>
 {{if .PO}}
 <form method="post" action="/warehouse/receive-notes">
   <input type="hidden" name="po_id" value="{{.PO.ID}}">
-  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-3">
-    <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
-      <div class="col-span-full md:col-span-6"><label class="block text-sm font-medium text-slate-700">Surat Jalan Vendor</label><input name="surat_jalan_vendor" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"></div>
-      <div class="col-span-full md:col-span-6"><label class="block text-sm font-medium text-slate-700">Catatan</label><input name="notes" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"></div>
-    </div>
-  </div>
-  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
-    <div class="max-w-full overflow-x-auto overscroll-x-contain">
-      <table class="w-full text-left text-sm text-sm align-middle mb-0">
-        <thead class="bg-slate-50 text-slate-700"><tr><th>Produk</th><th>Sisa PO</th><th>Qty Baik</th><th>Qty Rusak</th></tr></thead>
-        <tbody>
-        {{range .PO.Items}}
-          {{$received := add .ReceivedGoodQty .ReceivedDefective}}
-          {{$remaining := sub .Qty $received}}
-          {{if gt $remaining 0}}
-          <tr>
-            <td><strong>{{.ProductCode}}</strong><br><small>{{.ProductName}}</small><input type="hidden" name="po_item_id" value="{{.ID}}"></td>
-            <td>{{.Qty}} / sisa {{if gt $remaining 0}}{{$remaining}}{{else}}0{{end}}</td>
-            <td><input name="good_qty" type="number" min="0" value="0" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required></td>
-            <td><input name="defective_qty" type="number" min="0" value="0" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required></td>
-          </tr>
-          {{end}}
-        {{else}}<tr><td colspan="4" class="text-slate-500 text-center py-4">Tidak ada item</td></tr>{{end}}
-        </tbody>
-      </table>
-    </div>
-    <div class="border-t border-slate-200 bg-white px-5 py-4 text-right"><button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500">Posting Penerimaan</button></div>
-  </div>
+  <section class="mb-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="mb-4 font-semibold text-slate-900">{{.PO.PONumber}} — {{.PO.VendorName}}</h2><div class="grid grid-cols-1 gap-4 md:grid-cols-2"><div><label for="vendorWaybill" class="mb-1 block text-sm font-medium text-slate-800">Surat Jalan Vendor</label><input id="vendorWaybill" name="surat_jalan_vendor" value="{{.FormSuratJalan}}" class="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></div><div><label for="rnNotes" class="mb-1 block text-sm font-medium text-slate-800">Catatan Penerimaan</label><input id="rnNotes" name="notes" value="{{.FormNotes}}" class="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></div></div></section>
+  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div class="max-w-full overflow-x-auto overscroll-x-contain"><table class="w-full min-w-[900px] text-left text-sm"><thead class="bg-slate-50 text-slate-700"><tr><th scope="col">Produk</th><th scope="col">Sisa PO</th><th scope="col" class="w-32">Qty Baik</th><th scope="col" class="w-32">Qty Rusak</th><th scope="col">Catatan Item</th></tr></thead><tbody>
+      {{range .FormItems}}<tr><td><span class="font-semibold">{{.Item.ProductCode}}</span><span class="block text-slate-600">{{.Item.ProductName}}</span><input type="hidden" name="po_item_id" value="{{.Item.ID}}"></td><td class="tabular-nums">{{.Remaining}}</td><td><input name="good_qty" type="number" min="0" max="{{.Remaining}}" value="{{.GoodQty}}" required aria-label="Qty baik {{.Item.ProductName}}" {{if .Invalid}}aria-invalid="true" aria-describedby="rnQtyError" class="invalid-quantity min-h-11 w-full rounded-lg border px-3 py-2 tabular-nums"{{else}}class="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 tabular-nums focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"{{end}}></td><td><input name="defective_qty" type="number" min="0" max="{{.Remaining}}" value="{{.DefectiveQty}}" required aria-label="Qty rusak {{.Item.ProductName}}" {{if .Invalid}}aria-invalid="true" aria-describedby="rnQtyError" class="invalid-quantity min-h-11 w-full rounded-lg border px-3 py-2 tabular-nums"{{else}}class="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 tabular-nums focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"{{end}}></td><td><input name="item_notes" value="{{.Notes}}" aria-label="Catatan {{.Item.ProductName}}" class="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td></tr>
+      {{else}}<tr><td colspan="5" class="px-4 py-8 text-center text-slate-600">Tidak ada item tersisa untuk diterima</td></tr>{{end}}
+    </tbody></table></div>
+    {{if .FormError}}<div id="rnQtyError" class="border-t border-slate-200 px-5 py-3 text-sm text-red-800" role="status">Baris dengan kuantitas merah melebihi sisa PO. Nilai input dan catatan lain tetap dipertahankan.</div>{{end}}
+    <div class="flex justify-end border-t border-slate-200 p-4"><button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800">Posting Penerimaan</button></div>
+  </section>
 </form>
 {{end}}
 {{end}}

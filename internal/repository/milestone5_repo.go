@@ -151,6 +151,55 @@ func (r *Milestone5Repository) ListEligibleInvoices(ctx context.Context) ([]doma
 	return list, rows.Err()
 }
 
+func (r *Milestone5Repository) SearchEligibleInvoices(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	pattern := lookupPattern(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT s.id, s.so_number || ' — ' || c.name
+		FROM cdt.sales_orders s
+		JOIN cdt.customers c ON c.id=s.customer_id
+		WHERE s.status='Active' AND s.delivery_status='Delivered'
+		  AND NOT EXISTS (SELECT 1 FROM cdt.sales_invoices inv WHERE inv.so_id=s.id)
+		  AND NOT EXISTS (
+		    SELECT 1 FROM cdt.delivery_notes dn
+		    WHERE dn.so_id=s.id AND dn.status='On Delivery'
+		  )
+		  AND NOT EXISTS (
+		    SELECT 1 FROM cdt.sales_order_items i
+		    WHERE i.so_id=s.id AND i.delivered_qty<i.qty
+		  )
+		  AND (s.so_number ILIKE $1 ESCAPE '!' OR c.name ILIKE $1 ESCAPE '!')
+		ORDER BY s.so_date DESC, s.so_number DESC
+		LIMIT 25`, pattern)
+	if err != nil {
+		return nil, fmt.Errorf("search eligible invoice SO: %w", err)
+	}
+	defer rows.Close()
+	return scanLookupOptions(rows)
+}
+
+func (r *Milestone5Repository) GetEligibleInvoiceItems(ctx context.Context, soID int64) ([]domain.SalesOrderItem, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT i.id,i.so_id,i.product_id,p.product_code,p.name,i.qty,i.delivered_qty,i.unit_price,i.subtotal
+		FROM cdt.sales_order_items i
+		JOIN cdt.products p ON p.id=i.product_id
+		WHERE i.so_id=$1
+		ORDER BY i.id`, soID)
+	if err != nil {
+		return nil, fmt.Errorf("get eligible invoice items: %w", err)
+	}
+	defer rows.Close()
+	var items []domain.SalesOrderItem
+	for rows.Next() {
+		var item domain.SalesOrderItem
+		if err := rows.Scan(&item.ID, &item.SOID, &item.ProductID, &item.ProductCode, &item.ProductName,
+			&item.Qty, &item.DeliveredQty, &item.UnitPrice, &item.Subtotal); err != nil {
+			return nil, fmt.Errorf("scan eligible invoice item: %w", err)
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (r *Milestone5Repository) ListInvoices(ctx context.Context) ([]domain.Invoice, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT inv.id,inv.invoice_number,inv.invoice_date,inv.so_id,s.so_number,inv.tax_type,
@@ -332,6 +381,16 @@ func (r *Milestone5Repository) GetDashboard(ctx context.Context) (*domain.Dashbo
 	if err := r.pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(gross_amount),0) FROM cdt.sales_invoices`).Scan(&d.IssuedAmount); err != nil {
 		return nil, fmt.Errorf("dashboard issued amount: %w", err)
+	}
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(net_amount),0) FROM cdt.sales_invoices`).Scan(&d.NetInvoiceAmount); err != nil {
+		return nil, fmt.Errorf("dashboard net invoice amount: %w", err)
+	}
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(total_amount),0)
+		FROM cdt.purchase_orders
+		WHERE approval_status='Approved'`).Scan(&d.ApprovedPOAmount); err != nil {
+		return nil, fmt.Errorf("dashboard approved PO amount: %w", err)
 	}
 	if err := r.pool.QueryRow(ctx, `
 		SELECT COALESCE(SUM(gross_amount),0),COUNT(*)

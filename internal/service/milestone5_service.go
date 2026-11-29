@@ -12,7 +12,7 @@ import (
 	"sistem-pengadaan-go/internal/repository"
 )
 
-var ErrInvoiceDateBackdated = errors.New("tanggal invoice tidak boleh mundur dari hari ini (WIB)")
+var ErrInvoiceDateNotToday = errors.New("tanggal invoice harus hari ini (WIB)")
 
 type Milestone5Service struct {
 	repo *repository.Milestone5Repository
@@ -31,6 +31,12 @@ func (s *Milestone5Service) GetActiveTax(ctx context.Context) (*domain.TaxSettin
 func (s *Milestone5Service) ListEligibleInvoices(ctx context.Context) ([]domain.InvoiceOption, error) {
 	return s.repo.ListEligibleInvoices(ctx)
 }
+func (s *Milestone5Service) SearchEligibleInvoices(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	return s.repo.SearchEligibleInvoices(ctx, query)
+}
+func (s *Milestone5Service) GetEligibleInvoiceItems(ctx context.Context, soID int64) ([]domain.SalesOrderItem, error) {
+	return s.repo.GetEligibleInvoiceItems(ctx, soID)
+}
 func (s *Milestone5Service) ListInvoices(ctx context.Context) ([]domain.Invoice, error) {
 	return s.repo.ListInvoices(ctx)
 }
@@ -38,7 +44,12 @@ func (s *Milestone5Service) GetInvoice(ctx context.Context, id int64) (*domain.I
 	return s.repo.GetInvoice(ctx, id)
 }
 func (s *Milestone5Service) GetDashboard(ctx context.Context) (*domain.DashboardData, error) {
-	return s.repo.GetDashboard(ctx)
+	d, err := s.repo.GetDashboard(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ApplyDashboardProfit(d, d.NetInvoiceAmount)
+	return d, nil
 }
 
 func RoundMoney(amount float64) float64 {
@@ -80,8 +91,8 @@ func ValidateInvoiceEligibility(active bool, deliveryStatus string, incompleteIt
 func ValidateInvoiceDate(date time.Time) error {
 	today := db.NowWIB()
 	dateWIB := date.In(db.WIB())
-	if dateWIB.Format("2006-01-02") < today.Format("2006-01-02") {
-		return ErrInvoiceDateBackdated
+	if date.IsZero() || dateWIB.Format("2006-01-02") != today.Format("2006-01-02") {
+		return ErrInvoiceDateNotToday
 	}
 	return nil
 }
@@ -150,5 +161,20 @@ func AggregateDashboard(contractAmount, issuedAmount, settledAmount float64, pen
 		PendingCount:   pendingCount,
 		SettledCount:   settledCount,
 		PendingAmount:  pendingAmount,
+	}
+}
+
+func ApplyDashboardProfit(d *domain.DashboardData, netInvoiceAmount float64) {
+	if d == nil {
+		return
+	}
+	d.GrossProfit = d.IssuedAmount - d.ApprovedPOAmount
+	d.NetInvoiceAmount = netInvoiceAmount
+	d.NetProfit = netInvoiceAmount - d.ApprovedPOAmount
+	if d.IssuedAmount > 0 {
+		d.GrossMargin = d.GrossProfit / d.IssuedAmount * 100
+	}
+	if netInvoiceAmount > 0 {
+		d.NetMargin = d.NetProfit / netInvoiceAmount * 100
 	}
 }

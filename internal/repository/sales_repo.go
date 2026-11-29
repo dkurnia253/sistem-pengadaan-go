@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,6 +16,65 @@ import (
 type SalesRepository struct{ pool *pgxpool.Pool }
 
 func NewSalesRepository(pool *pgxpool.Pool) *SalesRepository { return &SalesRepository{pool: pool} }
+
+func (r *SalesRepository) SearchCustomers(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	pattern := lookupPattern(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, customer_code || ' — ' || name
+		FROM cdt.customers
+		WHERE is_active=TRUE
+		  AND (customer_code ILIKE $1 ESCAPE '!' OR name ILIKE $1 ESCAPE '!')
+		ORDER BY customer_code
+		LIMIT 25`, pattern)
+	if err != nil {
+		return nil, fmt.Errorf("search SO customers: %w", err)
+	}
+	defer rows.Close()
+	return scanLookupOptions(rows)
+}
+
+func (r *SalesRepository) SearchProducts(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	pattern := lookupPattern(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT p.id, p.product_code || ' — ' || p.name, COALESCE(pp.sell_price,0)
+		FROM cdt.products p
+		LEFT JOIN cdt.product_prices pp ON pp.product_id=p.id
+		WHERE p.is_active=TRUE
+		  AND (p.product_code ILIKE $1 ESCAPE '!' OR p.name ILIKE $1 ESCAPE '!')
+		ORDER BY p.product_code
+		LIMIT 25`, pattern)
+	if err != nil {
+		return nil, fmt.Errorf("search SO products: %w", err)
+	}
+	defer rows.Close()
+	var options []domain.LookupOption
+	for rows.Next() {
+		var option domain.LookupOption
+		if err := rows.Scan(&option.ID, &option.Label, &option.SellPrice); err != nil {
+			return nil, fmt.Errorf("scan SO product lookup: %w", err)
+		}
+		options = append(options, option)
+	}
+	return options, rows.Err()
+}
+
+func (r *SalesRepository) SearchDeliverySalesOrders(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	pattern := lookupPattern(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT s.id, s.so_number || ' — ' || c.name
+		FROM cdt.sales_orders s
+		JOIN cdt.customers c ON c.id=s.customer_id
+		WHERE s.status='Active' AND s.delivery_status <> 'Delivered'
+		  AND NOT EXISTS (SELECT 1 FROM cdt.sales_invoices inv WHERE inv.so_id=s.id)
+		  AND (s.so_number ILIKE $1 ESCAPE '!' OR c.name ILIKE $1 ESCAPE '!')
+		ORDER BY s.so_date DESC, s.so_number DESC
+		LIMIT 25`, pattern)
+	if err != nil {
+		return nil, fmt.Errorf("search delivery SO: %w", err)
+	}
+	defer rows.Close()
+	return scanLookupOptions(rows)
+}
 
 func (r *SalesRepository) ListCustomers(ctx context.Context) ([]domain.SalesCustomerOption, error) {
 	rows, err := r.pool.Query(ctx, `SELECT id,customer_code,name FROM cdt.customers WHERE is_active=TRUE ORDER BY customer_code`)
@@ -82,11 +142,11 @@ func (r *SalesRepository) ListSalesOrders(ctx context.Context) ([]domain.SalesOr
 func (r *SalesRepository) GetSalesOrder(ctx context.Context, id int64) (*domain.SalesOrder, error) {
 	s := &domain.SalesOrder{}
 	err := r.pool.QueryRow(ctx, `
-		SELECT s.id,s.so_number,s.so_date,s.customer_id,c.customer_code,c.name,
+		SELECT s.id,s.so_number,s.so_date,s.customer_id,c.customer_code,c.name,COALESCE(c.address,''),
 		       s.delivery_status,s.gross_total,s.status,s.cancel_reason,COALESCE(s.notes,''),
 		       s.created_at,s.updated_at
 		FROM cdt.sales_orders s JOIN cdt.customers c ON c.id=s.customer_id WHERE s.id=$1`, id).Scan(
-		&s.ID, &s.SONumber, &s.SODate, &s.CustomerID, &s.CustomerCode, &s.CustomerName,
+		&s.ID, &s.SONumber, &s.SODate, &s.CustomerID, &s.CustomerCode, &s.CustomerName, &s.CustomerAddress,
 		&s.DeliveryStatus, &s.GrossTotal, &s.Status, &s.CancelReason, &s.Notes, &s.CreatedAt, &s.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -224,6 +284,55 @@ func (r *SalesRepository) UpdateSalesOrder(ctx context.Context, s *domain.SalesO
 	})
 }
 
+func (r *SalesRepository) CancelSalesOrder(ctx context.Context, id int64, reason string, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var status, deliveryStatus string
+		err := tx.QueryRow(ctx, `SELECT status,delivery_status FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, id).
+			Scan(&status, &deliveryStatus)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if status != "Active" || deliveryStatus != "Open" {
+			return fmt.Errorf("SO hanya dapat dibatalkan sebelum pengiriman dimulai")
+		}
+		var hasInvoice bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_invoices WHERE so_id=$1)`, id).Scan(&hasInvoice); err != nil {
+			return err
+		}
+		if hasInvoice {
+			return fmt.Errorf("SO tidak dapat dibatalkan karena sudah memiliki invoice")
+		}
+		var hasOpenPO bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM cdt.purchase_orders
+				WHERE so_id=$1 AND approval_status IN ('Pending','Approved')
+			)`, id).Scan(&hasOpenPO); err != nil {
+			return err
+		}
+		if hasOpenPO {
+			return fmt.Errorf("SO tidak dapat dibatalkan sebelum seluruh PO terkait ditolak")
+		}
+		var hasActiveDN bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(SELECT 1 FROM cdt.delivery_notes WHERE so_id=$1 AND status='On Delivery')
+		`, id).Scan(&hasActiveDN); err != nil {
+			return err
+		}
+		if hasActiveDN {
+			return fmt.Errorf("SO tidak dapat dibatalkan karena memiliki Delivery Note aktif")
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE cdt.sales_orders
+			SET status='Cancelled',cancel_reason=$1,updated_at=NOW(),updated_by=$2
+			WHERE id=$3`, reason, actorID, id)
+		return err
+	})
+}
+
 func recalculateSalesDelivery(ctx context.Context, tx pgx.Tx, soID int64) error {
 	var qtyCount, completeCount, receivedCount int
 	err := tx.QueryRow(ctx, `
@@ -273,10 +382,12 @@ func (r *SalesRepository) ListActiveSalesOrdersForDelivery(ctx context.Context) 
 
 func (r *SalesRepository) ListDeliveryNotes(ctx context.Context) ([]domain.DeliveryNote, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT dn.id,dn.dn_number,dn.dn_date,dn.so_id,s.so_number,dn.status,dn.delivered_at,
+		SELECT dn.id,dn.dn_number,dn.dn_date,dn.delivery_date,dn.so_id,s.so_number,
+		       c.name,COALESCE(c.address,''),dn.courier_name,dn.status,dn.delivered_at,
 		       dn.cancel_reason,COALESCE(dn.notes,''),dn.created_at,dn.updated_at
 		FROM cdt.delivery_notes dn
 		JOIN cdt.sales_orders s ON s.id=dn.so_id
+		JOIN cdt.customers c ON c.id=s.customer_id
 		ORDER BY dn.dn_date DESC,dn.dn_number DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("list delivery notes: %w", err)
@@ -285,12 +396,53 @@ func (r *SalesRepository) ListDeliveryNotes(ctx context.Context) ([]domain.Deliv
 	var list []domain.DeliveryNote
 	for rows.Next() {
 		var dn domain.DeliveryNote
-		if err := rows.Scan(&dn.ID, &dn.DNNumber, &dn.DNDate, &dn.SOID, &dn.SONumber, &dn.Status, &dn.DeliveredAt, &dn.CancelReason, &dn.Notes, &dn.CreatedAt, &dn.UpdatedAt); err != nil {
+		if err := rows.Scan(&dn.ID, &dn.DNNumber, &dn.DNDate, &dn.DeliveryDate, &dn.SOID, &dn.SONumber,
+			&dn.CustomerName, &dn.CustomerAddress, &dn.CourierName, &dn.Status, &dn.DeliveredAt,
+			&dn.CancelReason, &dn.Notes, &dn.CreatedAt, &dn.UpdatedAt); err != nil {
 			return nil, err
 		}
 		list = append(list, dn)
 	}
 	return list, rows.Err()
+}
+
+func (r *SalesRepository) GetDeliveryNote(ctx context.Context, id int64) (*domain.DeliveryNote, error) {
+	dn := &domain.DeliveryNote{}
+	err := r.pool.QueryRow(ctx, `
+		SELECT dn.id,dn.dn_number,dn.dn_date,dn.delivery_date,dn.so_id,s.so_number,
+		       c.name,COALESCE(c.address,''),dn.courier_name,dn.status,dn.delivered_at,
+		       dn.cancel_reason,COALESCE(dn.notes,''),dn.created_at,dn.updated_at
+		FROM cdt.delivery_notes dn
+		JOIN cdt.sales_orders s ON s.id=dn.so_id
+		JOIN cdt.customers c ON c.id=s.customer_id
+		WHERE dn.id=$1`, id).Scan(
+		&dn.ID, &dn.DNNumber, &dn.DNDate, &dn.DeliveryDate, &dn.SOID, &dn.SONumber,
+		&dn.CustomerName, &dn.CustomerAddress, &dn.CourierName, &dn.Status, &dn.DeliveredAt,
+		&dn.CancelReason, &dn.Notes, &dn.CreatedAt, &dn.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get delivery note: %w", err)
+	}
+	rows, err := r.pool.Query(ctx, `
+		SELECT i.id,i.dn_id,i.so_item_id,i.product_id,p.product_code,p.name,i.qty
+		FROM cdt.delivery_note_items i
+		JOIN cdt.products p ON p.id=i.product_id
+		WHERE i.dn_id=$1
+		ORDER BY i.id`, id)
+	if err != nil {
+		return nil, fmt.Errorf("list delivery note items: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var item domain.DeliveryNoteItem
+		if err := rows.Scan(&item.ID, &item.DNID, &item.SOItemID, &item.ProductID, &item.ProductCode, &item.ProductName, &item.Qty); err != nil {
+			return nil, err
+		}
+		dn.Items = append(dn.Items, item)
+	}
+	return dn, rows.Err()
 }
 
 func (r *SalesRepository) GetSalesOrderForDelivery(ctx context.Context, id int64) (*domain.SalesOrder, error) {
@@ -317,7 +469,7 @@ func (r *SalesRepository) GetSalesOrderForDelivery(ctx context.Context, id int64
 	return s, nil
 }
 
-func (r *SalesRepository) CreateDeliveryNote(ctx context.Context, soID int64, items []domain.DeliveryNoteItem, notes string, actorID int64) (*domain.DeliveryNote, error) {
+func (r *SalesRepository) CreateDeliveryNote(ctx context.Context, soID int64, deliveryDate time.Time, courierName string, items []domain.DeliveryNoteItem, notes string, actorID int64) (*domain.DeliveryNote, error) {
 	dn := &domain.DeliveryNote{}
 	err := db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var status string
@@ -345,13 +497,16 @@ func (r *SalesRepository) CreateDeliveryNote(ctx context.Context, soID int64, it
 		}
 		dn.DNNumber = number
 		dn.DNDate = db.NowWIB()
+		dn.DeliveryDate = deliveryDate.In(db.WIB())
 		dn.SOID = soID
+		dn.CourierName = courierName
 		dn.Status = "On Delivery"
 		dn.Notes = notes
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO cdt.delivery_notes (dn_number,dn_date,so_id,status,notes,created_by,updated_by)
-			VALUES ($1,$2,$3,'On Delivery',$4,$5,$5) RETURNING id,created_at,updated_at`,
-			number, dn.DNDate, soID, notes, actorID).Scan(&dn.ID, &dn.CreatedAt, &dn.UpdatedAt); err != nil {
+			INSERT INTO cdt.delivery_notes
+			  (dn_number,dn_date,delivery_date,courier_name,so_id,status,notes,created_by,updated_by)
+			VALUES ($1,$2,$3,$4,$5,'On Delivery',$6,$7,$7) RETURNING id,created_at,updated_at`,
+			number, dn.DNDate, dn.DeliveryDate, courierName, soID, notes, actorID).Scan(&dn.ID, &dn.CreatedAt, &dn.UpdatedAt); err != nil {
 			return err
 		}
 

@@ -1,45 +1,164 @@
 {{define "content"}}
-<div class="flex justify-between items-center mb-3 page-header">
-  <h4 class="mb-0">{{if eq .Mode "edit"}}Edit Sales Order{{else}}Tambah Sales Order{{end}}</h4>
-  <a href="/sales/orders" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus:ring-slate-400">Kembali</a>
+<div class="page-header mb-5 flex items-center justify-between">
+  <h1 class="text-xl font-semibold tracking-tight text-slate-900">{{if eq .Mode "edit"}}Edit Sales Order{{else}}Tambah Sales Order{{end}}</h1>
+  <a href="/sales/orders" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Kembali</a>
 </div>
-<form method="post" action="{{if eq .Mode "edit"}}/sales/orders/{{.SO.ID}}/update{{else}}/sales/orders{{end}}">
-  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm mb-3">
-    <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
-      <div class="col-span-full md:col-span-4"><label class="block text-sm font-medium text-slate-700">Tanggal SO</label><input type="date" name="so_date" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" min="{{.Today}}" value="{{if eq .Mode "edit"}}{{.SO.SODate.Format "2006-01-02"}}{{else}}{{.Today}}{{end}}" required></div>
-      <div class="col-span-full md:col-span-4"><label class="block text-sm font-medium text-slate-700">Customer</label><select name="customer_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required><option value="">— Pilih Customer —</option>{{range .Customers}}<option value="{{.ID}}" {{if eq $.Mode "edit"}}{{if eq $.SO.CustomerID .ID}}selected{{end}}{{end}}>{{.Code}} — {{.Name}}</option>{{end}}</select></div>
-      <div class="col-span-full md:col-span-4"><label class="block text-sm font-medium text-slate-700">Catatan</label><input name="notes" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" value="{{if eq .Mode "edit"}}{{.SO.Notes}}{{end}}"></div>
+{{if .FormError}}<div class="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900" role="alert">{{.FormError}}</div>{{end}}
+<div id="duplicateProductNotice" class="mb-4 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900 {{if not .HasDuplicate}}hidden{{end}}" role="alert" aria-live="polite">
+  Produk yang sama tidak boleh ditambahkan lebih dari sekali. Ubah pilihan produk atau hapus baris duplikat sebelum menyimpan.
+</div>
+
+<form id="salesOrderForm" method="post" action="{{if eq .Mode "edit"}}/sales/orders/{{.SO.ID}}/update{{else}}/sales/orders{{end}}">
+  <section class="mb-4 rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div class="grid grid-cols-1 gap-4 p-5 md:grid-cols-12">
+      <div class="col-span-full md:col-span-4">
+        <label for="soDate" class="mb-1 block text-sm font-medium text-slate-800">Tanggal SO</label>
+        <input id="soDate" type="date" name="so_date" min="{{.Today}}" value="{{if .HasForm}}{{.FormSODate}}{{else if eq .Mode "edit"}}{{.SO.SODate.Format "2006-01-02"}}{{else}}{{.Today}}{{end}}" required class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+      </div>
+      <div class="col-span-full md:col-span-4">
+        <label for="customerSelect" class="mb-1 block text-sm font-medium text-slate-800">Customer</label>
+        <select id="customerSelect" name="customer_id" data-searchable data-searchable-label="Cari customer" data-searchable-url="/api/lookups/sales/customers" required class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+          <option value="">— Pilih Customer —</option>
+          {{range .Customers}}<option value="{{.ID}}" {{if $.HasForm}}{{if eq $.FormCustomerID .ID}}selected{{end}}{{else if eq $.Mode "edit"}}{{if eq $.SO.CustomerID .ID}}selected{{end}}{{end}}>{{.Code}} — {{.Name}}</option>{{end}}
+        </select>
+      </div>
+      <div class="col-span-full md:col-span-4">
+        <label for="soNotes" class="mb-1 block text-sm font-medium text-slate-800">Catatan</label>
+        <input id="soNotes" name="notes" value="{{if .HasForm}}{{.FormNotes}}{{else if eq .Mode "edit"}}{{.SO.Notes}}{{end}}" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+      </div>
     </div>
-  </div>
-  <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
-    <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white flex justify-between items-center"><strong>Item SO</strong><button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs" onclick="addSORow()">+ Tambah Item</button></div>
-    <div class="max-w-full overflow-x-auto overscroll-x-contain"><table class="w-full text-left text-sm text-sm align-middle mb-0">
-      <thead class="bg-slate-50 text-slate-700"><tr><th>Produk</th><th style="width:110px">Qty</th><th style="width:180px">Harga Jual</th><th style="width:180px">Subtotal</th><th style="width:70px"></th></tr></thead>
-      <tbody id="soItems">
-      {{if eq .Mode "edit"}}
-        {{range $item := .SO.Items}}
-        <tr>
-          <td><select name="product_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applySellPrice(this)"><option value="">— Pilih Produk —</option>{{range $.Products}}<option value="{{.ID}}" data-price="{{.SellPrice}}" {{if eq $item.ProductID .ID}}selected{{end}}>{{.ProductCode}} — {{.Name}}</option>{{end}}</select></td>
-          <td><input name="qty" type="number" min="{{.DeliveredQty}}" value="{{.Qty}}" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcSORow(this)" required></td>
-          <td><input name="unit_price" type="number" min="0" step="0.01" value="{{printf "%.2f" .UnitPrice}}" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcSORow(this)" required></td>
-          <td class="line-subtotal font-semibold"></td><td><button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs" onclick="removeSORow(this)">Hapus</button></td>
-        </tr>
+  </section>
+
+  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+      <h2 class="font-semibold text-slate-900">Item SO</h2>
+      <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-blue-200 bg-white px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700" onclick="addSORow()">Tambah Item</button>
+    </div>
+    <div class="max-w-full overflow-x-auto overscroll-x-contain">
+      <table class="w-full min-w-[700px] text-left text-sm">
+        <thead class="bg-slate-50 text-slate-700"><tr><th scope="col">Produk</th><th scope="col" class="w-28">Qty</th><th scope="col" class="w-44">Harga Jual</th><th scope="col" class="w-44">Subtotal</th><th scope="col" class="w-24">Aksi</th></tr></thead>
+        <tbody id="soItems">
+        {{if .HasForm}}
+          {{range $item := .FormItems}}
+          <tr data-so-row class="{{if $item.Duplicate}}so-item-duplicate{{end}}">
+            <td><select name="product_id" aria-label="Produk" data-searchable data-searchable-label="Cari produk" data-searchable-url="/api/lookups/sales/products" {{if $item.Duplicate}}aria-invalid="true"{{end}} class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applySellPrice(this);checkDuplicateSOProducts()"><option value="">— Pilih Produk —</option>{{range $.Products}}<option value="{{.ID}}" data-price="{{.SellPrice}}" {{if eq $item.ProductID .ID}}selected{{end}}>{{.ProductCode}} — {{.Name}}</option>{{end}}</select></td>
+            <td><input name="qty" type="number" min="1" value="{{$item.Qty}}" required oninput="calcSORow(this)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td>
+            <td><input name="unit_price" type="number" min="0" step="0.01" value="{{$item.UnitPrice}}" required oninput="calcSORow(this)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td>
+            <td class="line-subtotal whitespace-nowrap font-semibold tabular-nums"></td>
+            <td><button type="button" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" onclick="removeSORow(this)">Hapus</button></td>
+          </tr>
+          {{end}}
+        {{else if eq .Mode "edit"}}
+          {{range $item := .SO.Items}}
+          <tr data-so-row>
+            <td><select name="product_id" aria-label="Produk" data-searchable data-searchable-label="Cari produk" data-searchable-url="/api/lookups/sales/products" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applySellPrice(this);checkDuplicateSOProducts()"><option value="">— Pilih Produk —</option>{{range $.Products}}<option value="{{.ID}}" data-price="{{.SellPrice}}" {{if eq $item.ProductID .ID}}selected{{end}}>{{.ProductCode}} — {{.Name}}</option>{{end}}</select></td>
+            <td><input name="qty" type="number" min="{{.DeliveredQty}}" value="{{.Qty}}" required oninput="calcSORow(this)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td>
+            <td><input name="unit_price" type="number" min="0" step="0.01" value="{{printf "%.2f" .UnitPrice}}" required oninput="calcSORow(this)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td>
+            <td class="line-subtotal whitespace-nowrap font-semibold tabular-nums"></td>
+            <td><button type="button" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" onclick="removeSORow(this)">Hapus</button></td>
+          </tr>
+          {{end}}
+        {{else}}
+          <tr data-so-row>
+            <td><select name="product_id" aria-label="Produk" data-searchable data-searchable-label="Cari produk" data-searchable-url="/api/lookups/sales/products" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applySellPrice(this);checkDuplicateSOProducts()"><option value="">— Pilih Produk —</option>{{range .Products}}<option value="{{.ID}}" data-price="{{.SellPrice}}">{{.ProductCode}} — {{.Name}}</option>{{end}}</select></td>
+            <td><input name="qty" type="number" min="1" value="1" required oninput="calcSORow(this)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td>
+            <td><input name="unit_price" type="number" min="0" step="0.01" value="0" required oninput="calcSORow(this)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td>
+            <td class="line-subtotal whitespace-nowrap font-semibold tabular-nums"></td>
+            <td><button type="button" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" onclick="removeSORow(this)">Hapus</button></td>
+          </tr>
         {{end}}
-      {{else}}
-        <tr><td><select name="product_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applySellPrice(this)"><option value="">— Pilih Produk —</option>{{range .Products}}<option value="{{.ID}}" data-price="{{.SellPrice}}">{{.ProductCode}} — {{.Name}}</option>{{end}}</select></td><td><input name="qty" type="number" min="1" value="1" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcSORow(this)" required></td><td><input name="unit_price" type="number" min="0" step="0.01" value="0" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcSORow(this)" required></td><td class="line-subtotal font-semibold"></td><td><button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs" onclick="removeSORow(this)">Hapus</button></td></tr>
-      {{end}}
-      </tbody><tfoot><tr><th colspan="3" class="text-right">Total SO</th><th id="soTotal" class="text-right">Rp 0</th><th></th></tr></tfoot>
-    </table></div>
-    <div class="border-t border-slate-200 bg-white px-5 py-4 text-right"><button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500">{{if eq .Mode "edit"}}Simpan Perubahan{{else}}Buat SO{{end}}</button></div>
-  </div>
+        </tbody>
+        <tfoot><tr><th colspan="3" scope="row" class="text-right">Total SO</th><th id="soTotal" class="whitespace-nowrap text-right tabular-nums">Rp 0</th><th></th></tr></tfoot>
+      </table>
+    </div>
+    <div class="flex justify-end border-t border-slate-200 p-4">
+      <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800">{{if eq .Mode "edit"}}Simpan Perubahan{{else}}Buat SO{{end}}</button>
+    </div>
+  </section>
 </form>
-<template id="soRowTemplate"><tr><td><select name="product_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applySellPrice(this)"><option value="">— Pilih Produk —</option>{{range .Products}}<option value="{{.ID}}" data-price="{{.SellPrice}}">{{.ProductCode}} — {{.Name}}</option>{{end}}</select></td><td><input name="qty" type="number" min="1" value="1" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcSORow(this)" required></td><td><input name="unit_price" type="number" min="0" step="0.01" value="0" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" oninput="calcSORow(this)" required></td><td class="line-subtotal font-semibold"></td><td><button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs" onclick="removeSORow(this)">Hapus</button></td></tr></template>
+
+<template id="soRowTemplate">
+  <tr data-so-row>
+    <td><select name="product_id" aria-label="Produk" data-searchable data-searchable-label="Cari produk" data-searchable-url="/api/lookups/sales/products" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="applySellPrice(this);checkDuplicateSOProducts()"><option value="">— Pilih Produk —</option>{{range .Products}}<option value="{{.ID}}" data-price="{{.SellPrice}}">{{.ProductCode}} — {{.Name}}</option>{{end}}</select></td>
+    <td><input name="qty" type="number" min="1" value="1" required oninput="calcSORow(this)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td>
+    <td><input name="unit_price" type="number" min="0" step="0.01" value="0" required oninput="calcSORow(this)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100"></td>
+    <td class="line-subtotal whitespace-nowrap font-semibold tabular-nums"></td>
+    <td><button type="button" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" onclick="removeSORow(this)">Hapus</button></td>
+  </tr>
+</template>
 <script>
-function addSORow(){document.getElementById("soItems").appendChild(document.getElementById("soRowTemplate").content.cloneNode(true));calcSOTotal();}
-function removeSORow(button){var body=document.getElementById("soItems");if(body.children.length>1){button.closest("tr").remove();calcSOTotal();}}
-function applySellPrice(select){var opt=select.options[select.selectedIndex];var price=select.closest("tr").querySelector('[name="unit_price"]');if(opt&&opt.dataset.price)price.value=opt.dataset.price;calcSORow(price);}
-function calcSORow(input){var row=input.closest("tr");var qty=parseFloat(row.querySelector('[name="qty"]').value)||0;var price=parseFloat(row.querySelector('[name="unit_price"]').value)||0;row.querySelector(".line-subtotal").textContent="Rp "+Math.round(qty*price).toLocaleString("id-ID");calcSOTotal();}
-function calcSOTotal(){var total=0;document.querySelectorAll("#soItems tr").forEach(function(row){total+=(parseFloat(row.querySelector('[name="qty"]').value)||0)*(parseFloat(row.querySelector('[name="unit_price"]').value)||0);});document.getElementById("soTotal").textContent="Rp "+Math.round(total).toLocaleString("id-ID");}
-document.querySelectorAll("#soItems tr").forEach(function(row){calcSORow(row.querySelector('[name="qty"]'));});
+function showIDR(value) {
+  if (window.formatIDR) return window.formatIDR(value);
+  var rounded = Math.round(Number(value) || 0);
+  return (rounded < 0 ? "-" : "") + "Rp " + Math.abs(rounded).toLocaleString("id-ID");
+}
+function addSORow() {
+  var body = document.getElementById("soItems");
+  var fragment = document.getElementById("soRowTemplate").content.cloneNode(true);
+  body.appendChild(fragment);
+  window.initializeSearchableSelects?.(body);
+  calcSOTotal();
+}
+function removeSORow(button) {
+  var body = document.getElementById("soItems");
+  if (body.children.length > 1) button.closest("tr").remove();
+  checkDuplicateSOProducts();
+  calcSOTotal();
+}
+function applySellPrice(select) {
+  var option = select.options[select.selectedIndex];
+  var price = select.closest("tr").querySelector('[name="unit_price"]');
+  if (option && option.dataset.price) price.value = option.dataset.price;
+  calcSORow(price);
+}
+function calcSORow(input) {
+  var row = input.closest("tr");
+  var qty = parseFloat(row.querySelector('[name="qty"]').value) || 0;
+  var price = parseFloat(row.querySelector('[name="unit_price"]').value) || 0;
+  row.querySelector(".line-subtotal").textContent = showIDR(qty * price);
+  calcSOTotal();
+}
+function calcSOTotal() {
+  var total = 0;
+  document.querySelectorAll("#soItems tr").forEach(function (row) {
+    total += (parseFloat(row.querySelector('[name="qty"]').value) || 0) *
+      (parseFloat(row.querySelector('[name="unit_price"]').value) || 0);
+  });
+  document.getElementById("soTotal").textContent = showIDR(total);
+}
+function checkDuplicateSOProducts() {
+  var rows = Array.from(document.querySelectorAll("#soItems tr"));
+  var counts = new Map();
+  rows.forEach(function (row) {
+    var productID = row.querySelector('[name="product_id"]').value;
+    if (productID) counts.set(productID, (counts.get(productID) || 0) + 1);
+  });
+  var hasDuplicate = false;
+  rows.forEach(function (row) {
+    var select = row.querySelector('[name="product_id"]');
+    var duplicate = select.value && counts.get(select.value) > 1;
+    var comboInput = select.closest(".searchable-combobox")?.querySelector("input");
+    row.classList.toggle("so-item-duplicate", Boolean(duplicate));
+    if (duplicate) {
+      select.setAttribute("aria-invalid", "true");
+      comboInput?.setAttribute("aria-invalid", "true");
+    } else {
+      select.removeAttribute("aria-invalid");
+      comboInput?.removeAttribute("aria-invalid");
+    }
+    hasDuplicate = hasDuplicate || Boolean(duplicate);
+  });
+  document.getElementById("duplicateProductNotice").classList.toggle("hidden", !hasDuplicate);
+  return !hasDuplicate;
+}
+document.querySelectorAll("#soItems tr").forEach(function (row) {
+  calcSORow(row.querySelector('[name="qty"]'));
+});
+checkDuplicateSOProducts();
+document.getElementById("salesOrderForm").addEventListener("submit", function (event) {
+  if (checkDuplicateSOProducts()) return;
+  event.preventDefault();
+  document.querySelector("#soItems .so-item-duplicate select")?.focus();
+});
 </script>
 {{end}}

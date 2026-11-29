@@ -2,7 +2,9 @@ package service
 
 import (
 	"testing"
+	"time"
 
+	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
 )
 
@@ -60,5 +62,21 @@ func TestCalculateAvailableSORemaining(t *testing.T) {
 	}
 	if got := CalculateAvailableSORemaining(10, 12, 0); got != 0 {
 		t.Fatalf("expected 0, got %d", got)
+	}
+}
+
+func TestValidateDeliveryDatePreventsBackdating(t *testing.T) {
+	today := db.NowWIB()
+	if err := ValidateDeliveryDate(today); err != nil {
+		t.Fatalf("expected today's date to be valid, got %v", err)
+	}
+	if err := ValidateDeliveryDate(today.AddDate(0, 0, 1)); err != nil {
+		t.Fatalf("expected future delivery date to be valid, got %v", err)
+	}
+	if err := ValidateDeliveryDate(today.AddDate(0, 0, -1)); err != ErrBackdatedDN {
+		t.Fatalf("expected backdated delivery error, got %v", err)
+	}
+	if err := ValidateDeliveryDate(time.Time{}); err != ErrBackdatedDN {
+		t.Fatalf("expected empty delivery date error, got %v", err)
 	}
 }

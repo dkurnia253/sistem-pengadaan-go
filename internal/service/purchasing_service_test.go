@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 
 	"sistem-pengadaan-go/internal/domain"
@@ -19,6 +20,16 @@ func TestValidatePurchaseItems(t *testing.T) {
 	items[1].Qty = 0
 	if err := ValidatePurchaseItems(items); err != ErrInvalidPOQty {
 		t.Fatalf("expected invalid qty error, got %v", err)
+	}
+}
+
+func TestValidatePurchaseOrderRejectionReason(t *testing.T) {
+	reason, err := ValidatePurchaseOrderRejectionReason("  Harga tidak sesuai  ")
+	if err != nil || reason != "Harga tidak sesuai" {
+		t.Fatalf("expected trimmed reason, got %q and %v", reason, err)
+	}
+	if _, err := ValidatePurchaseOrderRejectionReason(" \t "); !errors.Is(err, ErrRejectReason) {
+		t.Fatalf("expected mandatory rejection reason error, got %v", err)
 	}
 }
 

@@ -84,6 +84,9 @@ func main() {
 	requirePerm := func(mod, action string, fn http.HandlerFunc) http.Handler {
 		return authMW.RequireAuth(middleware.RequirePermission(mod, action, fn))
 	}
+	requireAnyPerm := func(mod string, actions []string, fn http.HandlerFunc) http.Handler {
+		return authMW.RequireAuth(middleware.RequireAnyPermission(mod, actions, fn))
+	}
 	mux.Handle("GET /{$}", requirePerm("dashboard_penjualan", "read", authH.Home))
 	mux.Handle("GET /profile", authMW.RequireAuth(http.HandlerFunc(profileH.Show)))
 	mux.Handle("POST /profile", authMW.RequireAuth(http.HandlerFunc(profileH.UpdateProfile)))
@@ -142,32 +145,45 @@ func main() {
 	mux.Handle("POST /master/prices/{product_id}/delete", requirePerm("master_price", "delete", masterH.DeleteProductPrice))
 
 	// Purchase Order
+	mux.Handle("GET /api/lookups/purchasing/vendors", requireAnyPerm("purchase_order", []string{"create", "update"}, purchasingH.LookupVendors))
+	mux.Handle("GET /api/lookups/purchasing/products", requireAnyPerm("purchase_order", []string{"create", "update"}, purchasingH.LookupProducts))
+	mux.Handle("GET /api/lookups/purchasing/sales-orders", requireAnyPerm("purchase_order", []string{"create", "update"}, purchasingH.LookupActiveSalesOrders))
 	mux.Handle("GET /purchasing/orders", requirePerm("purchase_order", "read", purchasingH.ListPurchaseOrders))
 	mux.Handle("GET /purchasing/orders/create", requirePerm("purchase_order", "create", purchasingH.ShowCreatePurchaseOrder))
+	mux.Handle("GET /purchasing/orders/so-items", requireAnyPerm("purchase_order", []string{"create", "update"}, purchasingH.PurchaseOrderSOItems))
 	mux.Handle("POST /purchasing/orders", requirePerm("purchase_order", "create", purchasingH.CreatePurchaseOrder))
+	mux.Handle("GET /purchasing/orders/{id}", requirePerm("purchase_order", "read", purchasingH.PurchaseOrderDetail))
 	mux.Handle("GET /purchasing/orders/{id}/edit", requirePerm("purchase_order", "update", purchasingH.ShowEditPurchaseOrder))
 	mux.Handle("POST /purchasing/orders/{id}/update", requirePerm("purchase_order", "update", purchasingH.UpdatePurchaseOrder))
-	mux.Handle("POST /purchasing/orders/{id}/{action}", requirePerm("purchase_order", "update", purchasingH.SetPurchaseOrderStatus))
-	mux.Handle("POST /purchasing/orders/{id}/cancel", requirePerm("purchase_order", "cancel", purchasingH.CancelPurchaseOrder))
+	mux.Handle("POST /purchasing/orders/{id}/approve", requirePerm("purchase_order", "update", purchasingH.ApprovePurchaseOrder))
+	mux.Handle("POST /purchasing/orders/{id}/reject", requirePerm("purchase_order", "update", purchasingH.RejectPurchaseOrder))
 
 	// Receive Note & Warehouse Stock
+	mux.Handle("GET /api/lookups/receive-notes/purchase-orders", requirePerm("receive_note", "create", purchasingH.LookupEligiblePurchaseOrders))
 	mux.Handle("GET /warehouse/receive-notes", requirePerm("receive_note", "read", purchasingH.ListReceiveNotes))
 	mux.Handle("GET /warehouse/receive-notes/create", requirePerm("receive_note", "create", purchasingH.ShowCreateReceiveNote))
 	mux.Handle("POST /warehouse/receive-notes", requirePerm("receive_note", "create", purchasingH.CreateReceiveNote))
+	mux.Handle("GET /warehouse/receive-notes/{id}", requirePerm("receive_note", "read", purchasingH.ReceiveNoteDetail))
 	mux.Handle("POST /warehouse/receive-notes/{id}/cancel", requirePerm("receive_note", "cancel", purchasingH.CancelReceiveNote))
 	mux.Handle("GET /warehouse/stocks", requirePerm("warehouse_stock", "read", purchasingH.ListWarehouseStocks))
 
 	// Sales Order
+	mux.Handle("GET /api/lookups/sales/customers", requireAnyPerm("sales_order", []string{"create", "update"}, salesH.LookupCustomers))
+	mux.Handle("GET /api/lookups/sales/products", requireAnyPerm("sales_order", []string{"create", "update"}, salesH.LookupProducts))
 	mux.Handle("GET /sales/orders", requirePerm("sales_order", "read", salesH.ListSalesOrders))
 	mux.Handle("GET /sales/orders/create", requirePerm("sales_order", "create", salesH.ShowCreateSalesOrder))
 	mux.Handle("POST /sales/orders", requirePerm("sales_order", "create", salesH.CreateSalesOrder))
+	mux.Handle("GET /sales/orders/{id}", requirePerm("sales_order", "read", salesH.SalesOrderDetail))
 	mux.Handle("GET /sales/orders/{id}/edit", requirePerm("sales_order", "update", salesH.ShowEditSalesOrder))
 	mux.Handle("POST /sales/orders/{id}/update", requirePerm("sales_order", "update", salesH.UpdateSalesOrder))
+	mux.Handle("POST /sales/orders/{id}/cancel", requirePerm("sales_order", "cancel", salesH.CancelSalesOrder))
 
 	// Delivery Note
+	mux.Handle("GET /api/lookups/delivery-notes/sales-orders", requireAnyPerm("delivery_note", []string{"create", "update"}, salesH.LookupDeliverySalesOrders))
 	mux.Handle("GET /warehouse/delivery-notes", requirePerm("delivery_note", "read", salesH.ListDeliveryNotes))
 	mux.Handle("GET /warehouse/delivery-notes/create", requirePerm("delivery_note", "create", salesH.ShowCreateDeliveryNote))
 	mux.Handle("POST /warehouse/delivery-notes", requirePerm("delivery_note", "create", salesH.CreateDeliveryNote))
+	mux.Handle("GET /warehouse/delivery-notes/{id}", requirePerm("delivery_note", "read", salesH.DeliveryNoteDetail))
 	mux.Handle("POST /warehouse/delivery-notes/{id}/delivered", requirePerm("delivery_note", "update", salesH.ConfirmDelivered))
 	mux.Handle("POST /warehouse/delivery-notes/{id}/cancel", requirePerm("delivery_note", "cancel", salesH.CancelDelivered))
 
@@ -183,6 +199,7 @@ func main() {
 	mux.Handle("POST /master/taxes/{id}/delete", requirePerm("master_tax", "delete", milestone5H.DeleteTax))
 
 	// Sales Invoice
+	mux.Handle("GET /api/lookups/sales-invoices/sales-orders", requirePerm("sales_invoice", "create", milestone5H.LookupEligibleInvoices))
 	mux.Handle("GET /sales/invoices", requirePerm("sales_invoice", "read", milestone5H.ListInvoices))
 	mux.Handle("GET /sales/invoices/create", requirePerm("sales_invoice", "create", milestone5H.ShowCreateInvoice))
 	mux.Handle("POST /sales/invoices", requirePerm("sales_invoice", "create", milestone5H.CreateInvoice))

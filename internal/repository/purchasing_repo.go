@@ -20,6 +20,84 @@ func NewPurchasingRepository(pool *pgxpool.Pool) *PurchasingRepository {
 	return &PurchasingRepository{pool: pool}
 }
 
+func (r *PurchasingRepository) SearchVendors(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	pattern := lookupPattern(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, vendor_code || ' — ' || name
+		FROM cdt.vendors
+		WHERE is_active=TRUE
+		  AND (vendor_code ILIKE $1 ESCAPE '!' OR name ILIKE $1 ESCAPE '!')
+		ORDER BY vendor_code
+		LIMIT 25`, pattern)
+	if err != nil {
+		return nil, fmt.Errorf("search PO vendors: %w", err)
+	}
+	defer rows.Close()
+	return scanLookupOptions(rows)
+}
+
+func (r *PurchasingRepository) SearchProducts(ctx context.Context, query string, vendorID int64) ([]domain.LookupOption, error) {
+	pattern := lookupPattern(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT p.id, p.product_code || ' — ' || p.name, COALESCE(pp.buy_price,0)
+		FROM cdt.products p
+		JOIN cdt.vendors v ON v.id=p.vendor_id
+		LEFT JOIN cdt.product_prices pp ON pp.product_id=p.id
+		WHERE p.is_active=TRUE AND v.is_active=TRUE
+		  AND ($2=0 OR p.vendor_id=$2)
+		  AND (p.product_code ILIKE $1 ESCAPE '!' OR p.name ILIKE $1 ESCAPE '!')
+		ORDER BY p.product_code
+		LIMIT 25`, pattern, vendorID)
+	if err != nil {
+		return nil, fmt.Errorf("search PO products: %w", err)
+	}
+	defer rows.Close()
+	var options []domain.LookupOption
+	for rows.Next() {
+		var option domain.LookupOption
+		if err := rows.Scan(&option.ID, &option.Label, &option.BuyPrice); err != nil {
+			return nil, fmt.Errorf("scan PO product lookup: %w", err)
+		}
+		options = append(options, option)
+	}
+	return options, rows.Err()
+}
+
+func (r *PurchasingRepository) SearchActiveSalesOrders(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	pattern := lookupPattern(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT s.id, s.so_number || ' — ' || c.name
+		FROM cdt.sales_orders s
+		JOIN cdt.customers c ON c.id=s.customer_id
+		WHERE s.status='Active' AND s.delivery_status='Open'
+		  AND NOT EXISTS (SELECT 1 FROM cdt.sales_invoices inv WHERE inv.so_id=s.id)
+		  AND (s.so_number ILIKE $1 ESCAPE '!' OR c.name ILIKE $1 ESCAPE '!')
+		ORDER BY s.so_date DESC, s.so_number DESC
+		LIMIT 25`, pattern)
+	if err != nil {
+		return nil, fmt.Errorf("search active PO-linked SO: %w", err)
+	}
+	defer rows.Close()
+	return scanLookupOptions(rows)
+}
+
+func (r *PurchasingRepository) SearchEligiblePurchaseOrders(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	pattern := lookupPattern(query)
+	rows, err := r.pool.Query(ctx, `
+		SELECT po.id, po.po_number || ' — ' || v.name || ' (' || po.receipt_status || ')'
+		FROM cdt.purchase_orders po
+		JOIN cdt.vendors v ON v.id=po.vendor_id
+		WHERE po.approval_status='Approved' AND po.receipt_status <> 'Completed'
+		  AND (po.po_number ILIKE $1 ESCAPE '!' OR v.name ILIKE $1 ESCAPE '!')
+		ORDER BY po.po_date DESC, po.po_number DESC
+		LIMIT 25`, pattern)
+	if err != nil {
+		return nil, fmt.Errorf("search eligible receive-note PO: %w", err)
+	}
+	defer rows.Close()
+	return scanLookupOptions(rows)
+}
+
 func (r *PurchasingRepository) ListVendors(ctx context.Context) ([]domain.Vendor, error) {
 	const q = `SELECT id, vendor_code, name FROM cdt.vendors WHERE is_active=TRUE ORDER BY vendor_code`
 	rows, err := r.pool.Query(ctx, q)
@@ -68,7 +146,8 @@ func (r *PurchasingRepository) ListActiveSalesOrders(ctx context.Context) ([]dom
 		SELECT s.id, s.so_number, s.so_date, c.name
 		FROM cdt.sales_orders s
 		JOIN cdt.customers c ON c.id=s.customer_id
-		WHERE s.status='Active'
+		WHERE s.status='Active' AND s.delivery_status='Open'
+		  AND NOT EXISTS(SELECT 1 FROM cdt.sales_invoices inv WHERE inv.so_id=s.id)
 		ORDER BY s.so_date DESC, s.so_number DESC`
 	rows, err := r.pool.Query(ctx, q)
 	if err != nil {
@@ -86,12 +165,39 @@ func (r *PurchasingRepository) ListActiveSalesOrders(ctx context.Context) ([]dom
 	return list, rows.Err()
 }
 
+func (r *PurchasingRepository) ListPurchaseOrderItemsFromSO(ctx context.Context, soID, vendorID int64) ([]domain.PurchaseOrderItemOption, error) {
+	const q = `
+		SELECT i.product_id,p.product_code,p.name,i.qty,COALESCE(pp.buy_price,0)
+		FROM cdt.sales_orders s
+		JOIN cdt.sales_order_items i ON i.so_id=s.id
+		JOIN cdt.products p ON p.id=i.product_id
+		LEFT JOIN cdt.product_prices pp ON pp.product_id=p.id
+		WHERE s.id=$1 AND s.status='Active' AND s.delivery_status='Open'
+		  AND p.vendor_id=$2
+		  AND NOT EXISTS(SELECT 1 FROM cdt.sales_invoices inv WHERE inv.so_id=s.id)
+		ORDER BY i.id`
+	rows, err := r.pool.Query(ctx, q, soID, vendorID)
+	if err != nil {
+		return nil, fmt.Errorf("list SO items for PO: %w", err)
+	}
+	defer rows.Close()
+	var items []domain.PurchaseOrderItemOption
+	for rows.Next() {
+		var item domain.PurchaseOrderItemOption
+		if err := rows.Scan(&item.ProductID, &item.ProductCode, &item.ProductName, &item.Qty, &item.UnitBuyPrice); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (r *PurchasingRepository) ListPurchaseOrders(ctx context.Context) ([]domain.PurchaseOrder, error) {
 	const q = `
 		SELECT po.id, po.po_number, po.po_date, po.po_type, COALESCE(po.so_id,0),
 		       COALESCE(s.so_number,''), po.vendor_id, v.vendor_code, v.name,
 		       po.approval_status, po.receipt_status, po.total_amount,
-		       po.cancel_reason, po.notes, po.created_at, po.updated_at
+		       po.cancel_reason, po.rejection_reason, po.notes, po.created_at, po.updated_at
 		FROM cdt.purchase_orders po
 		JOIN cdt.vendors v ON v.id=po.vendor_id
 		LEFT JOIN cdt.sales_orders s ON s.id=po.so_id
@@ -106,7 +212,7 @@ func (r *PurchasingRepository) ListPurchaseOrders(ctx context.Context) ([]domain
 		var po domain.PurchaseOrder
 		if err := rows.Scan(&po.ID, &po.PONumber, &po.PODate, &po.POType, &po.SOID, &po.SONumber,
 			&po.VendorID, &po.VendorCode, &po.VendorName, &po.ApprovalStatus, &po.ReceiptStatus,
-			&po.TotalAmount, &po.CancelReason, &po.Notes, &po.CreatedAt, &po.UpdatedAt); err != nil {
+			&po.TotalAmount, &po.CancelReason, &po.RejectionReason, &po.Notes, &po.CreatedAt, &po.UpdatedAt); err != nil {
 			return nil, err
 		}
 		list = append(list, po)
@@ -119,7 +225,7 @@ func (r *PurchasingRepository) GetPurchaseOrder(ctx context.Context, id int64) (
 		SELECT po.id, po.po_number, po.po_date, po.po_type, COALESCE(po.so_id,0),
 		       COALESCE(s.so_number,''), po.vendor_id, v.vendor_code, v.name,
 		       po.approval_status, po.receipt_status, po.total_amount,
-		       po.cancel_reason, po.notes, COALESCE(po.approved_by,0), po.approved_at,
+		       po.cancel_reason, po.rejection_reason, po.notes, COALESCE(po.approved_by,0), po.approved_at,
 		       po.created_at, po.updated_at
 		FROM cdt.purchase_orders po
 		JOIN cdt.vendors v ON v.id=po.vendor_id
@@ -129,7 +235,7 @@ func (r *PurchasingRepository) GetPurchaseOrder(ctx context.Context, id int64) (
 	err := r.pool.QueryRow(ctx, poQ, id).Scan(
 		&po.ID, &po.PONumber, &po.PODate, &po.POType, &po.SOID, &po.SONumber, &po.VendorID,
 		&po.VendorCode, &po.VendorName, &po.ApprovalStatus, &po.ReceiptStatus, &po.TotalAmount,
-		&po.CancelReason, &po.Notes, &po.ApprovedBy, &po.ApprovedAt, &po.CreatedAt, &po.UpdatedAt,
+		&po.CancelReason, &po.RejectionReason, &po.Notes, &po.ApprovedBy, &po.ApprovedAt, &po.CreatedAt, &po.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
@@ -173,14 +279,38 @@ func (r *PurchasingRepository) ListPurchaseOrderItems(ctx context.Context, poID 
 func (r *PurchasingRepository) CreatePurchaseOrder(ctx context.Context, po *domain.PurchaseOrder, actorID int64) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		if po.POType == "SO_LINKED" {
-			var active bool
-			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_orders WHERE id=$1 AND status='Active')`, po.SOID).Scan(&active)
+			var status, deliveryStatus string
+			err := tx.QueryRow(ctx, `SELECT status,delivery_status FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, po.SOID).
+				Scan(&status, &deliveryStatus)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
 			if err != nil {
 				return err
 			}
-			if !active {
-				return fmt.Errorf("Sales Order tidak aktif")
+			if status != "Active" || deliveryStatus != "Open" {
+				return fmt.Errorf("PO SO Linked hanya dapat dibuat untuk SO berstatus Open")
 			}
+			var invoiced bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_invoices WHERE so_id=$1)`, po.SOID).Scan(&invoiced); err != nil {
+				return err
+			}
+			if invoiced {
+				return fmt.Errorf("SO sudah memiliki invoice")
+			}
+			items, err := loadPurchaseOrderItemsFromSO(ctx, tx, po.SOID, po.VendorID)
+			if err != nil {
+				return err
+			}
+			if len(items) == 0 {
+				return fmt.Errorf("SO tidak memiliki item dari vendor yang dipilih")
+			}
+			po.Items = items
+		}
+		po.TotalAmount = 0
+		for i := range po.Items {
+			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
+			po.TotalAmount += po.Items[i].Subtotal
 		}
 		number, err := db.NextDocumentNumber(ctx, tx, "PO", db.NowWIB(), 4)
 		if err != nil {
@@ -218,18 +348,31 @@ func (r *PurchasingRepository) CreatePurchaseOrder(ctx context.Context, po *doma
 	})
 }
 
+func loadPurchaseOrderItemsFromSO(ctx context.Context, tx pgx.Tx, soID, vendorID int64) ([]domain.PurchaseOrderItem, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT i.product_id,p.product_code,p.name,i.qty,COALESCE(pp.buy_price,0)
+		FROM cdt.sales_order_items i
+		JOIN cdt.products p ON p.id=i.product_id
+		LEFT JOIN cdt.product_prices pp ON pp.product_id=p.id
+		WHERE i.so_id=$1 AND p.vendor_id=$2
+		ORDER BY i.id`, soID, vendorID)
+	if err != nil {
+		return nil, fmt.Errorf("load SO items for PO: %w", err)
+	}
+	defer rows.Close()
+	var items []domain.PurchaseOrderItem
+	for rows.Next() {
+		var item domain.PurchaseOrderItem
+		if err := rows.Scan(&item.ProductID, &item.ProductCode, &item.ProductName, &item.Qty, &item.UnitBuyPrice); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (r *PurchasingRepository) UpdatePurchaseOrder(ctx context.Context, po *domain.PurchaseOrder, actorID int64) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
-		if po.POType == "SO_LINKED" {
-			var active bool
-			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_orders WHERE id=$1 AND status='Active')`, po.SOID).Scan(&active)
-			if err != nil {
-				return err
-			}
-			if !active {
-				return fmt.Errorf("Sales Order tidak aktif")
-			}
-		}
 		var approval, receipt string
 		err := tx.QueryRow(ctx, `SELECT approval_status,receipt_status FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, po.ID).Scan(&approval, &receipt)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -247,6 +390,37 @@ func (r *PurchasingRepository) UpdatePurchaseOrder(ctx context.Context, po *doma
 		}
 		if rnCount > 0 {
 			return fmt.Errorf("PO tidak dapat diedit karena sudah memiliki Receive Note aktif")
+		}
+		if po.POType == "SO_LINKED" {
+			var status, deliveryStatus string
+			err := tx.QueryRow(ctx, `SELECT status,delivery_status FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, po.SOID).
+				Scan(&status, &deliveryStatus)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			if err != nil {
+				return err
+			}
+			var invoiced bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_invoices WHERE so_id=$1)`, po.SOID).Scan(&invoiced); err != nil {
+				return err
+			}
+			if status != "Active" || deliveryStatus != "Open" || invoiced {
+				return fmt.Errorf("PO SO Linked hanya dapat diubah untuk SO berstatus Open")
+			}
+			items, err := loadPurchaseOrderItemsFromSO(ctx, tx, po.SOID, po.VendorID)
+			if err != nil {
+				return err
+			}
+			if len(items) == 0 {
+				return fmt.Errorf("SO tidak memiliki item dari vendor yang dipilih")
+			}
+			po.Items = items
+		}
+		po.TotalAmount = 0
+		for i := range po.Items {
+			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
+			po.TotalAmount += po.Items[i].Subtotal
 		}
 		var soID any
 		if po.POType == "SO_LINKED" {
@@ -277,53 +451,49 @@ func (r *PurchasingRepository) UpdatePurchaseOrder(ctx context.Context, po *doma
 	})
 }
 
-func (r *PurchasingRepository) SetPurchaseOrderStatus(ctx context.Context, id int64, status string, actorID int64) error {
+func (r *PurchasingRepository) SetPurchaseOrderStatus(ctx context.Context, id int64, status, rejectionReason string, actorID int64) error {
 	if status != "Approved" && status != "Rejected" {
 		return fmt.Errorf("status approval tidak valid")
 	}
-	ct, err := r.pool.Exec(ctx, `
-		UPDATE cdt.purchase_orders
-		SET approval_status=$1,
-		    approved_by=$2,
-		    approved_at=NOW(),
-		    updated_at=NOW(),updated_by=$2
-		WHERE id=$3 AND approval_status IN ('Pending','Rejected')`,
-		status, actorID, id)
-	if err != nil {
-		return fmt.Errorf("update PO status: %w", err)
-	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-func (r *PurchasingRepository) CancelPurchaseOrder(ctx context.Context, id int64, reason string, actorID int64) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var approval, receipt string
-		err := tx.QueryRow(ctx, `SELECT approval_status,receipt_status FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, id).Scan(&approval, &receipt)
+		err := tx.QueryRow(ctx, `SELECT approval_status,receipt_status FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, id).
+			Scan(&approval, &receipt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if receipt == "Completed" {
-			return fmt.Errorf("PO Completed tidak dapat dibatalkan")
+		if status == "Approved" {
+			if approval != "Pending" && approval != "Rejected" {
+				return fmt.Errorf("hanya PO Pending atau Rejected yang dapat disetujui")
+			}
+		} else {
+			if approval != "Pending" && approval != "Rejected" && approval != "Approved" {
+				return fmt.Errorf("PO tidak dapat ditolak pada status saat ini")
+			}
+			if receipt != "Open" {
+				return fmt.Errorf("PO tidak dapat ditolak setelah penerimaan dimulai")
+			}
+			var activeRN bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.receive_notes WHERE po_id=$1 AND status='Posted')`, id).Scan(&activeRN); err != nil {
+				return err
+			}
+			if activeRN {
+				return fmt.Errorf("PO tidak dapat ditolak karena memiliki Receive Note aktif")
+			}
 		}
-		var activeRN int
-		if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM cdt.receive_notes WHERE po_id=$1 AND status='Posted'`, id).Scan(&activeRN); err != nil {
-			return err
-		}
-		if activeRN > 0 {
-			return fmt.Errorf("PO tidak dapat dibatalkan karena memiliki Receive Note aktif")
-		}
-		ct, err := tx.Exec(ctx, `UPDATE cdt.purchase_orders SET approval_status='Cancelled',cancel_reason=$1,updated_at=NOW(),updated_by=$2 WHERE id=$3`, reason, actorID, id)
+		_, err = tx.Exec(ctx, `
+			UPDATE cdt.purchase_orders
+			SET approval_status=$1,
+			    rejection_reason=$2,
+			    approved_by=CASE WHEN $5 THEN $3::bigint ELSE NULL::bigint END,
+			    approved_at=CASE WHEN $5 THEN NOW() ELSE NULL END,
+			    updated_at=NOW(),updated_by=$3
+			WHERE id=$4`, status, rejectionReason, actorID, id, status == "Approved")
 		if err != nil {
 			return err
-		}
-		if ct.RowsAffected() == 0 {
-			return ErrNotFound
 		}
 		return nil
 	})
@@ -334,7 +504,7 @@ func (r *PurchasingRepository) ListEligiblePurchaseOrders(ctx context.Context) (
 		SELECT po.id, po.po_number, po.po_date, po.po_type, COALESCE(po.so_id,0),
 		       COALESCE(s.so_number,''), po.vendor_id, v.vendor_code, v.name,
 		       po.approval_status, po.receipt_status, po.total_amount,
-		       po.cancel_reason, po.notes, po.created_at, po.updated_at
+		       po.cancel_reason, po.rejection_reason, po.notes, po.created_at, po.updated_at
 		FROM cdt.purchase_orders po
 		JOIN cdt.vendors v ON v.id=po.vendor_id
 		LEFT JOIN cdt.sales_orders s ON s.id=po.so_id
@@ -350,7 +520,7 @@ func (r *PurchasingRepository) ListEligiblePurchaseOrders(ctx context.Context) (
 		var po domain.PurchaseOrder
 		if err := rows.Scan(&po.ID, &po.PONumber, &po.PODate, &po.POType, &po.SOID, &po.SONumber,
 			&po.VendorID, &po.VendorCode, &po.VendorName, &po.ApprovalStatus, &po.ReceiptStatus,
-			&po.TotalAmount, &po.CancelReason, &po.Notes, &po.CreatedAt, &po.UpdatedAt); err != nil {
+			&po.TotalAmount, &po.CancelReason, &po.RejectionReason, &po.Notes, &po.CreatedAt, &po.UpdatedAt); err != nil {
 			return nil, err
 		}
 		list = append(list, po)
@@ -399,7 +569,7 @@ func (r *PurchasingRepository) GetReceiveNote(ctx context.Context, id int64) (*d
 		return nil, fmt.Errorf("get receive note: %w", err)
 	}
 	const iq = `
-		SELECT i.id,i.rn_id,i.po_item_id,i.product_id,p.product_code,p.name,i.good_qty,i.defective_qty
+		SELECT i.id,i.rn_id,i.po_item_id,i.product_id,p.product_code,p.name,i.good_qty,i.defective_qty,i.notes
 		FROM cdt.receive_note_items i
 		JOIN cdt.products p ON p.id=i.product_id
 		WHERE i.rn_id=$1
@@ -411,7 +581,7 @@ func (r *PurchasingRepository) GetReceiveNote(ctx context.Context, id int64) (*d
 	defer rows.Close()
 	for rows.Next() {
 		var i domain.ReceiveNoteItem
-		if err := rows.Scan(&i.ID, &i.RNID, &i.POItemID, &i.ProductID, &i.ProductCode, &i.ProductName, &i.GoodQty, &i.DefectiveQty); err != nil {
+		if err := rows.Scan(&i.ID, &i.RNID, &i.POItemID, &i.ProductID, &i.ProductCode, &i.ProductName, &i.GoodQty, &i.DefectiveQty, &i.Notes); err != nil {
 			return nil, err
 		}
 		rn.Items = append(rn.Items, i)
@@ -501,8 +671,8 @@ func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO cdt.receive_note_items (rn_id,po_item_id,product_id,good_qty,defective_qty)
-				VALUES ($1,$2,$3,$4,$5)`, rn.ID, item.POItemID, productID, item.GoodQty, item.DefectiveQty); err != nil {
+				INSERT INTO cdt.receive_note_items (rn_id,po_item_id,product_id,good_qty,defective_qty,notes)
+				VALUES ($1,$2,$3,$4,$5,$6)`, rn.ID, item.POItemID, productID, item.GoodQty, item.DefectiveQty, item.Notes); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `

@@ -22,7 +22,7 @@
 {{if canUpdate "master_tax"}}
 <form method="post" action="/master/taxes/{{.ID}}/{{if .IsActive}}deactivate{{else}}activate{{end}}" class="inline"><button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">{{if .IsActive}}Nonaktifkan{{else}}Aktifkan{{end}}</button></form>
 {{end}}
-{{if canDelete "master_tax"}}{{if not .IsActive}}<form method="post" action="/master/taxes/{{.ID}}/delete" class="inline" onsubmit="return confirm('Hapus konfigurasi pajak?')"><button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Hapus</button></form>{{end}}{{end}}
+{{if canDelete "master_tax"}}{{if not .IsActive}}<form method="post" action="/master/taxes/{{.ID}}/delete" class="inline" data-confirm-message="Hapus konfigurasi pajak ini?"><button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Hapus</button></form>{{end}}{{end}}
 </td></tr>
 {{else}}<tr><td colspan="6" class="text-center text-slate-500 py-4">Belum ada konfigurasi pajak</td></tr>{{end}}</tbody>
 </table></div></div>

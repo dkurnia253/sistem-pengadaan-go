@@ -25,6 +25,8 @@ Skills provide specialized procedures. Load the corresponding `SKILL.md` only wh
   Reference: `.agents/skills/ponytail-audit/SKILL.md`
 - **Frontend Tailwind v4** (`frontend-tailwind`): Modern UI layout, theme switching, and responsive styling guidelines with Tailwind CSS v4.
   Reference: `.agents/skills/frontend-tailwind/SKILL.md`
+- **Apple Design Review** (`apple-design`): Audit dan perbaikan antarmuka berdasarkan Apple HIG, meliputi aksesibilitas, konvensi platform, dark mode, dan Liquid Glass, dengan saran perbaikan sesuai framework yang dipakai.
+  Reference: `.agents/skills/apple-design/SKILL.md`
 
 ## Timezone & Auto-Numbering Rules
 - Always use `Asia/Jakarta` (`WIB`, `UTC+07:00`) for business dates and document numbering dates.
@@ -45,7 +47,7 @@ Skills provide specialized procedures. Load the corresponding `SKILL.md` only wh
 - **Master Vendor:** `VND<YYYY><4-digit serial>` (e.g., `VND20260001`)
 
 ## Menu & Module Structure
-1. **Dashboard Penjualan:** Sales contract KPIs, invoiced totals, settled (`Cair Lunas`) totals, pending (`Menunggu SP2D`) counts, monthly sales trend, and billing status summary.
+1. **Dashboard Penjualan:** Sales contract KPIs, invoiced totals, settled (`Cair Lunas`) totals, pending (`Menunggu SP2D`) counts, monthly sales trend, billing status summary, and an executive comparison of approved PO costs against invoice gross/net amounts and margins.
 2. **Sales** (sub-menus):
    - **Sales Order:** Create/edit SO, minimum date today (`WIB`), select Master Customer & Master Product, pull selling price from Master Harga, prevent duplicate items per SO, calculate subtotals & gross contract total, track delivery status (`Open`, `Partial Delivered`, `Delivered`).
    - **Sales Return:** Placeholder screen/route marked **Under Development**, registered in ACL permissions.
@@ -64,7 +66,7 @@ Skills provide specialized procedures. Load the corresponding `SKILL.md` only wh
    - **Master Vendor:** Auto `Kode Vendor` (`VNDyyyy0001`), `Nama Vendor`, `Alamat`, `PIC`, `No. Telp`, `No. HP`, `Email`, notes.
    - **Master Perusahaan:** Company profile (`Nama Perusahaan`, `Alamat`, `No. Telp`, `Email`, `NPWP`, director/signatory info, legal/bank info).
    - **Master Pajak:** Configurable PPN/PPh 22 rates with effective date and one active tax configuration. Every sales invoice snapshots the active PPN and PPh 22 rates at issuance, so later tax regulation changes do not alter historical invoice calculations.
-6. **Master User (ACL):** Accessible **only** to `SUPERADMIN`. Manage users (create, activate/deactivate, reset password, assign role/group) and configure granular permissions (`create`, `read`, `update`, `cancel`, `delete`) both by **Role/Group** and **Per-User Module Override**. Enforce ACL in both backend middleware/handlers and frontend UI.
+6. **Master User (ACL):** Accessible **only** to `SUPERADMIN`. Manage users (create, activate/deactivate, reset password, assign role/group) and configure granular permissions (`create`, `read`, `update`, `cancel`, `delete`) both by **Role/Group** and **Per-User Module Override**. `DIREKTUR` and `MANAGER` start with read-only access across registered business modules; `SUPERADMIN` can grant additional actions through the role matrix. Enforce ACL in both backend middleware/handlers and frontend UI.
 7. **User Profile:** Accessible to any authenticated user to view active role and update `Username` (login name), `Password` (verified against current password, hashed with `bcrypt`), and bio data (`Nama Lengkap`, email, phone, bio/title).
 
 ## Security & Engineering Standards

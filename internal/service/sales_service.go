@@ -18,7 +18,10 @@ var (
 	ErrDuplicateSOItem  = errors.New("produk duplikat tidak diperbolehkan dalam satu SO")
 	ErrInvalidSOQty     = errors.New("qty SO harus lebih dari nol")
 	ErrBackdatedSO      = errors.New("tanggal SO tidak boleh mundur dari hari ini (WIB)")
+	ErrBackdatedDN      = errors.New("tanggal pengiriman tidak boleh mundur dari hari ini (WIB)")
+	ErrCourierRequired  = errors.New("nama kurir wajib diisi")
 	ErrCancelReasonDN   = errors.New("alasan pembatalan wajib diisi")
+	ErrCancelReasonSO   = errors.New("alasan pembatalan SO wajib diisi")
 )
 
 type SalesService struct{ repo *repository.SalesRepository }
@@ -30,8 +33,17 @@ func NewSalesService(repo *repository.SalesRepository) *SalesService {
 func (s *SalesService) ListCustomers(ctx context.Context) ([]domain.SalesCustomerOption, error) {
 	return s.repo.ListCustomers(ctx)
 }
+func (s *SalesService) SearchCustomers(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	return s.repo.SearchCustomers(ctx, query)
+}
 func (s *SalesService) ListProducts(ctx context.Context) ([]domain.SalesProductOption, error) {
 	return s.repo.ListProducts(ctx)
+}
+func (s *SalesService) SearchProducts(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	return s.repo.SearchProducts(ctx, query)
+}
+func (s *SalesService) SearchDeliverySalesOrders(ctx context.Context, query string) ([]domain.LookupOption, error) {
+	return s.repo.SearchDeliverySalesOrders(ctx, query)
 }
 func (s *SalesService) ListSalesOrders(ctx context.Context) ([]domain.SalesOrder, error) {
 	return s.repo.ListSalesOrders(ctx)
@@ -47,6 +59,9 @@ func (s *SalesService) GetSalesOrderForDelivery(ctx context.Context, id int64) (
 }
 func (s *SalesService) ListDeliveryNotes(ctx context.Context) ([]domain.DeliveryNote, error) {
 	return s.repo.ListDeliveryNotes(ctx)
+}
+func (s *SalesService) GetDeliveryNote(ctx context.Context, id int64) (*domain.DeliveryNote, error) {
+	return s.repo.GetDeliveryNote(ctx, id)
 }
 
 func ValidateSalesItems(items []domain.SalesOrderItem) error {
@@ -98,6 +113,13 @@ func ValidateSODate(date time.Time) error {
 	dateWIB := date.In(db.WIB())
 	if dateWIB.Format("2006-01-02") < today.Format("2006-01-02") {
 		return ErrBackdatedSO
+	}
+	return nil
+}
+
+func ValidateDeliveryDate(date time.Time) error {
+	if date.IsZero() || date.In(db.WIB()).Format("2006-01-02") < db.NowWIB().Format("2006-01-02") {
+		return ErrBackdatedDN
 	}
 	return nil
 }
@@ -165,14 +187,21 @@ func (s *SalesService) UpdateSalesOrder(ctx context.Context, so *domain.SalesOrd
 	return s.repo.UpdateSalesOrder(ctx, so, actorID)
 }
 
-func (s *SalesService) CreateDeliveryNote(ctx context.Context, soID int64, items []domain.DeliveryNoteItem, notes string, actorID int64) (*domain.DeliveryNote, error) {
+func (s *SalesService) CreateDeliveryNote(ctx context.Context, soID int64, deliveryDate time.Time, courierName string, items []domain.DeliveryNoteItem, notes string, actorID int64) (*domain.DeliveryNote, error) {
 	if soID <= 0 {
 		return nil, fmt.Errorf("Sales Order wajib dipilih")
+	}
+	if err := ValidateDeliveryDate(deliveryDate); err != nil {
+		return nil, err
+	}
+	courierName = strings.TrimSpace(courierName)
+	if courierName == "" {
+		return nil, ErrCourierRequired
 	}
 	if err := ValidateDeliveryItems(items); err != nil {
 		return nil, err
 	}
-	return s.repo.CreateDeliveryNote(ctx, soID, items, strings.TrimSpace(notes), actorID)
+	return s.repo.CreateDeliveryNote(ctx, soID, deliveryDate, courierName, items, strings.TrimSpace(notes), actorID)
 }
 func (s *SalesService) ConfirmDelivered(ctx context.Context, id int64, actorID int64) error {
 	return s.repo.ConfirmDelivered(ctx, id, actorID)
@@ -183,4 +212,12 @@ func (s *SalesService) CancelDelivered(ctx context.Context, id int64, reason str
 		return ErrCancelReasonDN
 	}
 	return s.repo.CancelDelivered(ctx, id, reason, actorID)
+}
+
+func (s *SalesService) CancelSalesOrder(ctx context.Context, id int64, reason string, actorID int64) error {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return ErrCancelReasonSO
+	}
+	return s.repo.CancelSalesOrder(ctx, id, reason, actorID)
 }

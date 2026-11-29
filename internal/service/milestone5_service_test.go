@@ -1,6 +1,12 @@
 package service
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"sistem-pengadaan-go/internal/db"
+	"sistem-pengadaan-go/internal/domain"
+)
 
 func TestCalculateInvoiceTaxWAPU(t *testing.T) {
 	dpp, ppn, pph, net := CalculateInvoiceTax(1110000, 11, 1.5, "WAPU")
@@ -46,5 +52,35 @@ func TestAggregateDashboard(t *testing.T) {
 	if d.ContractAmount != 1000 || d.IssuedAmount != 800 || d.SettledAmount != 500 ||
 		d.PendingCount != 2 || d.SettledCount != 1 || d.PendingAmount != 300 {
 		t.Fatalf("unexpected dashboard metrics: %+v", d)
+	}
+}
+
+func TestApplyDashboardProfit(t *testing.T) {
+	d := &domain.DashboardData{
+		IssuedAmount:     1000,
+		ApprovedPOAmount: 400,
+	}
+	ApplyDashboardProfit(d, 900)
+	if d.GrossProfit != 600 || d.GrossMargin != 60 ||
+		d.NetProfit != 500 || d.NetMargin != 500.0/900*100 {
+		t.Fatalf("unexpected PO vs invoice profit metrics: %+v", d)
+	}
+
+	empty := &domain.DashboardData{ApprovedPOAmount: 100}
+	ApplyDashboardProfit(empty, 0)
+	if empty.GrossMargin != 0 || empty.NetMargin != 0 || empty.GrossProfit != -100 || empty.NetProfit != -100 {
+		t.Fatalf("unexpected zero-revenue profit metrics: %+v", empty)
+	}
+}
+
+func TestValidateInvoiceDateRequiresTodayInWIB(t *testing.T) {
+	today := db.NowWIB()
+	if err := ValidateInvoiceDate(today); err != nil {
+		t.Fatalf("expected today's date to be valid, got %v", err)
+	}
+	for _, date := range []time.Time{today.AddDate(0, 0, -1), today.AddDate(0, 0, 1), time.Time{}} {
+		if err := ValidateInvoiceDate(date); err != ErrInvoiceDateNotToday {
+			t.Fatalf("expected not-today error for %v, got %v", date, err)
+		}
 	}
 }
