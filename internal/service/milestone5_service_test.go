@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -59,17 +60,35 @@ func TestApplyDashboardProfit(t *testing.T) {
 	d := &domain.DashboardData{
 		IssuedAmount:     1000,
 		ApprovedPOAmount: 400,
+		SettledAmount:    900,
+		SettledPOCost:    500,
 	}
 	ApplyDashboardProfit(d, 900)
 	if d.GrossProfit != 600 || d.GrossMargin != 60 ||
-		d.NetProfit != 500 || d.NetMargin != 500.0/900*100 {
+		d.NetProfit != 500 || d.NetMargin != 500.0/900*100 ||
+		d.TotalProfit != 400 || d.TotalMarginPercent != 400.0/900*100 {
 		t.Fatalf("unexpected PO vs invoice profit metrics: %+v", d)
 	}
 
 	empty := &domain.DashboardData{ApprovedPOAmount: 100}
 	ApplyDashboardProfit(empty, 0)
-	if empty.GrossMargin != 0 || empty.NetMargin != 0 || empty.GrossProfit != -100 || empty.NetProfit != -100 {
+	if empty.GrossMargin != 0 || empty.NetMargin != 0 || empty.TotalMarginPercent != 0 ||
+		empty.GrossProfit != -100 || empty.NetProfit != -100 {
 		t.Fatalf("unexpected zero-revenue profit metrics: %+v", empty)
+	}
+}
+
+func TestValidateDashboardRange(t *testing.T) {
+	start := time.Date(2026, 11, 30, 0, 0, 0, 0, db.WIB())
+	end := start.AddDate(0, 0, 1)
+	if err := ValidateDashboardRange(domain.DashboardFilter{StartDate: &start, EndDate: &end}); err != nil {
+		t.Fatalf("valid date range: %v", err)
+	}
+	if err := ValidateDashboardRange(domain.DashboardFilter{StartDate: &end, EndDate: &start}); !errors.Is(err, ErrInvalidDashboardRange) {
+		t.Fatal("expected reversed date range to fail")
+	}
+	if err := ValidateDashboardRange(domain.DashboardFilter{}); err != nil {
+		t.Fatalf("empty date range: %v", err)
 	}
 }
 

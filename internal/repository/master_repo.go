@@ -29,7 +29,7 @@ func (r *MasterRepository) GetCompany(ctx context.Context) (*domain.Company, err
 		SELECT id, name, address, phone, email, npwp,
 		       director_name, director_title,
 		       bank_name, bank_account_no, bank_account_name,
-		       legal_notes, created_at, updated_at
+		       legal_notes, logo_path, created_at, updated_at
 		FROM cdt.companies
 		ORDER BY id ASC LIMIT 1
 	`
@@ -38,7 +38,7 @@ func (r *MasterRepository) GetCompany(ctx context.Context) (*domain.Company, err
 		&c.ID, &c.Name, &c.Address, &c.Phone, &c.Email, &c.NPWP,
 		&c.DirectorName, &c.DirectorTitle,
 		&c.BankName, &c.BankAccountNo, &c.BankAccountName,
-		&c.LegalNotes, &c.CreatedAt, &c.UpdatedAt,
+		&c.LegalNotes, &c.LogoPath, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil // no company row yet
@@ -50,19 +50,6 @@ func (r *MasterRepository) GetCompany(ctx context.Context) (*domain.Company, err
 }
 
 func (r *MasterRepository) UpsertCompany(ctx context.Context, c *domain.Company, actorID int64) error {
-	const q = `
-		INSERT INTO cdt.companies
-		  (name, address, phone, email, npwp,
-		   director_name, director_title,
-		   bank_name, bank_account_no, bank_account_name,
-		   legal_notes, created_by, updated_by)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)
-		ON CONFLICT (id) DO UPDATE SET
-		  name=$1, address=$2, phone=$3, email=$4, npwp=$5,
-		  director_name=$6, director_title=$7,
-		  bank_name=$8, bank_account_no=$9, bank_account_name=$10,
-		  legal_notes=$11, updated_at=NOW(), updated_by=$12
-	`
 	if c.ID == 0 {
 		// insert new
 		const ins = `
@@ -70,15 +57,15 @@ func (r *MasterRepository) UpsertCompany(ctx context.Context, c *domain.Company,
 			  (name, address, phone, email, npwp,
 			   director_name, director_title,
 			   bank_name, bank_account_no, bank_account_name,
-			   legal_notes, created_by, updated_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)
+			   legal_notes, logo_path, created_by, updated_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)
 			RETURNING id
 		`
 		return r.pool.QueryRow(ctx, ins,
 			c.Name, c.Address, c.Phone, c.Email, c.NPWP,
 			c.DirectorName, c.DirectorTitle,
 			c.BankName, c.BankAccountNo, c.BankAccountName,
-			c.LegalNotes, actorID,
+			c.LegalNotes, c.LogoPath, actorID,
 		).Scan(&c.ID)
 	}
 	const upd = `
@@ -86,15 +73,21 @@ func (r *MasterRepository) UpsertCompany(ctx context.Context, c *domain.Company,
 		  name=$1, address=$2, phone=$3, email=$4, npwp=$5,
 		  director_name=$6, director_title=$7,
 		  bank_name=$8, bank_account_no=$9, bank_account_name=$10,
-		  legal_notes=$11, updated_at=NOW(), updated_by=$12
-		WHERE id=$13
+		  legal_notes=$11, logo_path=$12, updated_at=NOW(), updated_by=$13
+		WHERE id=$14
 	`
-	_, err := r.pool.Exec(ctx, upd,
+	ct, err := r.pool.Exec(ctx, upd,
 		c.Name, c.Address, c.Phone, c.Email, c.NPWP,
 		c.DirectorName, c.DirectorTitle,
 		c.BankName, c.BankAccountNo, c.BankAccountName,
-		c.LegalNotes, actorID, c.ID,
+		c.LegalNotes, c.LogoPath, actorID, c.ID,
 	)
+	if err != nil {
+		return fmt.Errorf("update company: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
 	return err
 }
 

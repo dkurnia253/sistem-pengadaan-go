@@ -2,6 +2,11 @@ package domain
 
 import "time"
 
+type DashboardFilter struct {
+	StartDate *time.Time
+	EndDate   *time.Time
+}
+
 type TaxSetting struct {
 	ID            int64
 	PPNRate       float64
@@ -49,20 +54,44 @@ type Invoice struct {
 }
 
 type DashboardData struct {
-	ContractAmount   float64
-	IssuedAmount     float64
-	SettledAmount    float64
-	PendingCount     int
-	PendingAmount    float64
-	SettledCount     int
-	NetInvoiceAmount float64
-	ApprovedPOAmount float64
-	GrossProfit      float64
-	NetProfit        float64
-	GrossMargin      float64
-	NetMargin        float64
-	Monthly          []DashboardMonth
-	Billing          []BillingStatus
+	ContractAmount     float64
+	IssuedAmount       float64
+	SettledAmount      float64
+	PendingCount       int
+	PendingAmount      float64
+	SettledCount       int
+	OutstandingCount   int
+	OutstandingAmount  float64
+	TotalPOAmount      float64
+	NetInvoiceAmount   float64
+	ApprovedPOAmount   float64
+	SettledPOCost      float64
+	GrossProfit        float64
+	NetProfit          float64
+	GrossMargin        float64
+	NetMargin          float64
+	TotalProfit        float64
+	TotalMarginPercent float64
+	StockValuation     float64
+	ProductSalesTotal  float64
+	Monthly            []DashboardMonth
+	Billing            []BillingStatus
+	TopProducts        []DashboardProduct
+	TopCustomers       []DashboardCustomer
+}
+
+type DashboardProduct struct {
+	ProductCode string
+	ProductName string
+	Quantity    int64
+	Revenue     float64
+}
+
+type DashboardCustomer struct {
+	CustomerCode string
+	CustomerName string
+	OrderCount   int64
+	Revenue      float64
 }
 
 type DashboardMonth struct {

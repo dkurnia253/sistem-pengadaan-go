@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+uploads/company/
 
 # Go build outputs & binaries
 bin/

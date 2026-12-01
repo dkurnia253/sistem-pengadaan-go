@@ -41,18 +41,18 @@
           <tr>
             <td class="text-slate-500 text-xs">{{.MenuGroup}}</td>
             <td class="font-semibold">{{.ModuleName}} <small class="text-slate-500">({{.ModuleCode}})</small></td>
-            <td class="text-center"><input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_create" {{if .Permissions.Create}}checked{{end}}></td>
-            <td class="text-center"><input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_read" {{if .Permissions.Read}}checked{{end}}></td>
-            <td class="text-center"><input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_update" {{if .Permissions.Update}}checked{{end}}></td>
-            <td class="text-center"><input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_cancel" {{if .Permissions.Cancel}}checked{{end}}></td>
-            <td class="text-center"><input type="checkbox" class="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_delete" {{if .Permissions.Delete}}checked{{end}}></td>
+            <td class="text-center"><input type="checkbox" aria-label="{{.ModuleName}} create" class="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_create" {{if .Permissions.Create}}checked{{end}} {{if not (canUpdate "master_role")}}disabled{{end}}></td>
+            <td class="text-center"><input type="checkbox" aria-label="{{.ModuleName}} read" class="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_read" {{if .Permissions.Read}}checked{{end}} {{if not (canUpdate "master_role")}}disabled{{end}}></td>
+            <td class="text-center"><input type="checkbox" aria-label="{{.ModuleName}} update" class="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_update" {{if .Permissions.Update}}checked{{end}} {{if not (canUpdate "master_role")}}disabled{{end}}></td>
+            <td class="text-center"><input type="checkbox" aria-label="{{.ModuleName}} cancel" class="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_cancel" {{if .Permissions.Cancel}}checked{{end}} {{if not (canUpdate "master_role")}}disabled{{end}}></td>
+            <td class="text-center"><input type="checkbox" aria-label="{{.ModuleName}} delete" class="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500" name="perm_{{.ModuleCode}}_delete" {{if .Permissions.Delete}}checked{{end}} {{if not (canUpdate "master_role")}}disabled{{end}}></td>
           </tr>
           {{end}}
         </tbody>
       </table>
     </div>
     <div class="border-t border-slate-200 bg-white px-5 py-4 bg-white text-right">
-      <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Simpan Role Permissions</button>
+      {{if canUpdate "master_role"}}<button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 bg-blue-600 text-white hover:bg-blue-700 focus:ring-blue-500 min-h-10 px-3 py-1.5 text-xs">Simpan Role Permissions</button>{{end}}
     </div>
   </div>
 </form>

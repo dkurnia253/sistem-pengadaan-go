@@ -27,7 +27,7 @@ func (h *ACLHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "gagal memuat daftar user", http.StatusInternalServerError)
 		return
 	}
-	roles, err := h.acl.ListRoles(r.Context())
+	roles, err := h.acl.ListActiveRoles(r.Context())
 	if err != nil {
 		http.Error(w, "gagal memuat daftar role", http.StatusInternalServerError)
 		return
@@ -36,6 +36,68 @@ func (h *ACLHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 		"Users": users,
 		"Roles": roles,
 	})
+}
+
+func (h *ACLHandler) ListRolesManagement(w http.ResponseWriter, r *http.Request) {
+	roles, err := h.acl.ListRoles(r.Context())
+	if err != nil {
+		http.Error(w, "gagal memuat daftar role", http.StatusInternalServerError)
+		return
+	}
+	h.renderer.RenderPage(w, r, "master_role.html", "Master Role", "master_role", map[string]any{"Roles": roles})
+}
+
+func (h *ACLHandler) CreateRole(w http.ResponseWriter, r *http.Request) {
+	actor := middleware.CurrentUser(r.Context())
+	if err := r.ParseForm(); err != nil {
+		redirectWithMsg(w, r, "/admin/roles", "error", "Form tidak valid")
+		return
+	}
+	role := &domain.Role{Code: r.FormValue("code"), Name: r.FormValue("name"), Description: r.FormValue("description")}
+	if err := h.acl.CreateRole(r.Context(), role, actor.ID); err != nil {
+		redirectWithMsg(w, r, "/admin/roles", "error", "Gagal membuat role: "+err.Error())
+		return
+	}
+	redirectWithMsg(w, r, "/admin/roles", "success", "Role berhasil dibuat")
+}
+
+func (h *ACLHandler) UpdateRole(w http.ResponseWriter, r *http.Request) {
+	actor := middleware.CurrentUser(r.Context())
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		redirectWithMsg(w, r, "/admin/roles", "error", "ID role tidak valid")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		redirectWithMsg(w, r, "/admin/roles", "error", "Form tidak valid")
+		return
+	}
+	role := &domain.Role{ID: id, Name: r.FormValue("name"), Description: r.FormValue("description")}
+	if err := h.acl.UpdateRole(r.Context(), role, actor.ID); err != nil {
+		redirectWithMsg(w, r, "/admin/roles", "error", "Gagal memperbarui role: "+err.Error())
+		return
+	}
+	redirectWithMsg(w, r, "/admin/roles", "success", "Role berhasil diperbarui")
+}
+
+func (h *ACLHandler) SetRoleActive(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		redirectWithMsg(w, r, "/admin/roles", "error", "ID role tidak valid")
+		return
+	}
+	action := r.PathValue("action")
+	if action != "activate" && action != "deactivate" {
+		http.Error(w, "aksi status role tidak valid", http.StatusBadRequest)
+		return
+	}
+	active := action == "activate"
+	actor := middleware.CurrentUser(r.Context())
+	if err := h.acl.SetRoleActive(r.Context(), id, active, actor.ID); err != nil {
+		redirectWithMsg(w, r, "/admin/roles", "error", "Gagal mengubah status role: "+err.Error())
+		return
+	}
+	redirectWithMsg(w, r, "/admin/roles", "success", "Status role berhasil diperbarui")
 }
 
 func (h *ACLHandler) CreateUser(w http.ResponseWriter, r *http.Request) {

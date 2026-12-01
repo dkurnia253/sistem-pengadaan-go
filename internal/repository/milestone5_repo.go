@@ -275,10 +275,10 @@ func (r *Milestone5Repository) GetInvoice(ctx context.Context, id int64) (*domai
 	c := &domain.Company{}
 	err = r.pool.QueryRow(ctx, `
 		SELECT id,name,address,phone,email,npwp,director_name,director_title,
-		       bank_name,bank_account_no,bank_account_name,legal_notes
+		       bank_name,bank_account_no,bank_account_name,legal_notes,logo_path
 		FROM cdt.companies ORDER BY id LIMIT 1`).Scan(
 		&c.ID, &c.Name, &c.Address, &c.Phone, &c.Email, &c.NPWP, &c.DirectorName, &c.DirectorTitle,
-		&c.BankName, &c.BankAccountNo, &c.BankAccountName, &c.LegalNotes)
+		&c.BankName, &c.BankAccountNo, &c.BankAccountName, &c.LegalNotes, &c.LogoPath)
 	if err != nil && err != pgx.ErrNoRows {
 		return nil, err
 	}
@@ -372,35 +372,59 @@ func (r *Milestone5Repository) UpdatePaymentStatus(ctx context.Context, id int64
 	return err
 }
 
-func (r *Milestone5Repository) GetDashboard(ctx context.Context) (*domain.DashboardData, error) {
+func (r *Milestone5Repository) GetDashboard(ctx context.Context, filter domain.DashboardFilter) (*domain.DashboardData, error) {
 	d := &domain.DashboardData{}
 	if err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(SUM(gross_total),0) FROM cdt.sales_orders WHERE status='Active'`).Scan(&d.ContractAmount); err != nil {
-		return nil, fmt.Errorf("dashboard contract amount: %w", err)
-	}
-	if err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(SUM(gross_amount),0) FROM cdt.sales_invoices`).Scan(&d.IssuedAmount); err != nil {
-		return nil, fmt.Errorf("dashboard issued amount: %w", err)
-	}
-	if err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(SUM(net_amount),0) FROM cdt.sales_invoices`).Scan(&d.NetInvoiceAmount); err != nil {
-		return nil, fmt.Errorf("dashboard net invoice amount: %w", err)
-	}
-	if err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(SUM(total_amount),0)
-		FROM cdt.purchase_orders
-		WHERE approval_status='Approved'`).Scan(&d.ApprovedPOAmount); err != nil {
-		return nil, fmt.Errorf("dashboard approved PO amount: %w", err)
-	}
-	if err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(SUM(gross_amount),0),COUNT(*)
-		FROM cdt.sales_invoices WHERE payment_status='Cair Lunas'`).Scan(&d.SettledAmount, &d.SettledCount); err != nil {
-		return nil, fmt.Errorf("dashboard settled amount: %w", err)
-	}
-	if err := r.pool.QueryRow(ctx, `
-		SELECT COALESCE(SUM(gross_amount),0),COUNT(*)
-		FROM cdt.sales_invoices WHERE payment_status='Menunggu SP2D'`).Scan(&d.PendingAmount, &d.PendingCount); err != nil {
-		return nil, fmt.Errorf("dashboard pending amount: %w", err)
+		SELECT
+			(SELECT COALESCE(SUM(gross_total),0) FROM cdt.sales_orders
+			 WHERE status='Active' AND ($1::date IS NULL OR so_date >= $1::date) AND ($2::date IS NULL OR so_date <= $2::date)),
+			(SELECT COALESCE(SUM(gross_amount),0) FROM cdt.sales_invoices
+			 WHERE ($1::date IS NULL OR invoice_date >= $1::date) AND ($2::date IS NULL OR invoice_date <= $2::date)),
+			(SELECT COALESCE(SUM(net_amount),0) FROM cdt.sales_invoices
+			 WHERE ($1::date IS NULL OR invoice_date >= $1::date) AND ($2::date IS NULL OR invoice_date <= $2::date)),
+			(SELECT COALESCE(SUM(total_amount),0) FROM cdt.purchase_orders
+			 WHERE approval_status NOT IN ('Rejected','Cancelled')
+			   AND ($1::date IS NULL OR po_date >= $1::date) AND ($2::date IS NULL OR po_date <= $2::date)),
+			(SELECT COALESCE(SUM(total_amount),0) FROM cdt.purchase_orders
+			 WHERE approval_status='Approved'
+			   AND ($1::date IS NULL OR po_date >= $1::date) AND ($2::date IS NULL OR po_date <= $2::date)),
+			(SELECT COALESCE(SUM(gross_amount),0) FROM cdt.sales_invoices
+			 WHERE payment_status='Cair Lunas'
+			   AND ($1::date IS NULL OR invoice_date >= $1::date) AND ($2::date IS NULL OR invoice_date <= $2::date)),
+			(SELECT COUNT(*) FROM cdt.sales_invoices
+			 WHERE payment_status='Cair Lunas'
+			   AND ($1::date IS NULL OR invoice_date >= $1::date) AND ($2::date IS NULL OR invoice_date <= $2::date)),
+			(SELECT COALESCE(SUM(gross_amount),0) FROM cdt.sales_invoices
+			 WHERE payment_status<>'Cair Lunas'
+			   AND ($1::date IS NULL OR invoice_date >= $1::date) AND ($2::date IS NULL OR invoice_date <= $2::date)),
+			(SELECT COUNT(*) FROM cdt.sales_invoices
+			 WHERE payment_status<>'Cair Lunas'
+			   AND ($1::date IS NULL OR invoice_date >= $1::date) AND ($2::date IS NULL OR invoice_date <= $2::date)),
+			(SELECT COALESCE(SUM(gross_amount),0) FROM cdt.sales_invoices
+			 WHERE payment_status='Menunggu SP2D'
+			   AND ($1::date IS NULL OR invoice_date >= $1::date) AND ($2::date IS NULL OR invoice_date <= $2::date)),
+			(SELECT COUNT(*) FROM cdt.sales_invoices
+			 WHERE payment_status='Menunggu SP2D'
+			   AND ($1::date IS NULL OR invoice_date >= $1::date) AND ($2::date IS NULL OR invoice_date <= $2::date)),
+			(SELECT COALESCE(SUM(po.total_amount),0)
+			 FROM cdt.sales_invoices inv
+			 JOIN cdt.purchase_orders po ON po.so_id=inv.so_id AND po.approval_status='Approved'
+			 WHERE inv.payment_status='Cair Lunas'
+			   AND ($1::date IS NULL OR inv.invoice_date >= $1::date) AND ($2::date IS NULL OR inv.invoice_date <= $2::date)),
+			(SELECT COALESCE(SUM(GREATEST(COALESCE(w.good_qty,0)-COALESCE(w.reserved_qty,0),0)*COALESCE(pp.buy_price,0)),0)
+			 FROM cdt.products p
+			 LEFT JOIN cdt.warehouse_stocks w ON w.product_id=p.id
+			 LEFT JOIN cdt.product_prices pp ON pp.product_id=p.id
+			 WHERE p.is_active=TRUE)`,
+		filter.StartDate, filter.EndDate).Scan(
+		&d.ContractAmount, &d.IssuedAmount, &d.NetInvoiceAmount,
+		&d.TotalPOAmount, &d.ApprovedPOAmount,
+		&d.SettledAmount, &d.SettledCount,
+		&d.OutstandingAmount, &d.OutstandingCount,
+		&d.PendingAmount, &d.PendingCount,
+		&d.SettledPOCost, &d.StockValuation,
+	); err != nil {
+		return nil, fmt.Errorf("dashboard KPI query: %w", err)
 	}
 
 	rows, err := r.pool.Query(ctx, `
@@ -409,7 +433,10 @@ func (r *Milestone5Repository) GetDashboard(ctx context.Context) (*domain.Dashbo
 			       COALESCE(SUM(gross_total),0) contract_amount,
 			       0::NUMERIC issued_amount,
 			       0::NUMERIC settled_amount
-			FROM cdt.sales_orders WHERE status='Active'
+			FROM cdt.sales_orders
+			WHERE status='Active'
+			  AND ($1::date IS NULL OR so_date >= $1::date)
+			  AND ($2::date IS NULL OR so_date <= $2::date)
 			GROUP BY to_char(so_date,'YYYY-MM')
 			UNION ALL
 			SELECT to_char(invoice_date,'YYYY-MM'),
@@ -417,6 +444,8 @@ func (r *Milestone5Repository) GetDashboard(ctx context.Context) (*domain.Dashbo
 			       COALESCE(SUM(gross_amount),0),
 			       COALESCE(SUM(CASE WHEN payment_status='Cair Lunas' THEN gross_amount ELSE 0 END),0)
 			FROM cdt.sales_invoices
+			WHERE ($1::date IS NULL OR invoice_date >= $1::date)
+			  AND ($2::date IS NULL OR invoice_date <= $2::date)
 			GROUP BY to_char(invoice_date,'YYYY-MM')
 		)
 		SELECT month_key,
@@ -425,7 +454,7 @@ func (r *Milestone5Repository) GetDashboard(ctx context.Context) (*domain.Dashbo
 		       SUM(settled_amount)
 		FROM months
 		GROUP BY month_key
-		ORDER BY month_key DESC`)
+		ORDER BY month_key DESC`, filter.StartDate, filter.EndDate)
 	if err != nil {
 		return nil, fmt.Errorf("dashboard monthly trend query: %w", err)
 	}
@@ -440,12 +469,15 @@ func (r *Milestone5Repository) GetDashboard(ctx context.Context) (*domain.Dashbo
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate dashboard monthly trend: %w", err)
 	}
+	rows.Close()
 
 	rows, err = r.pool.Query(ctx, `
 		SELECT payment_status,COUNT(*),COALESCE(SUM(gross_amount),0)
 		FROM cdt.sales_invoices
+		WHERE ($1::date IS NULL OR invoice_date >= $1::date)
+		  AND ($2::date IS NULL OR invoice_date <= $2::date)
 		GROUP BY payment_status
-		ORDER BY payment_status`)
+		ORDER BY payment_status`, filter.StartDate, filter.EndDate)
 	if err != nil {
 		return nil, fmt.Errorf("dashboard billing summary query: %w", err)
 	}
@@ -459,6 +491,70 @@ func (r *Milestone5Repository) GetDashboard(ctx context.Context) (*domain.Dashbo
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate dashboard billing summary: %w", err)
+	}
+	rows.Close()
+
+	if err := r.pool.QueryRow(ctx, `
+		SELECT COALESCE(SUM(i.subtotal),0)
+		FROM cdt.sales_orders s
+		JOIN cdt.sales_order_items i ON i.so_id=s.id
+		WHERE s.status='Active'
+		  AND ($1::date IS NULL OR s.so_date >= $1::date)
+		  AND ($2::date IS NULL OR s.so_date <= $2::date)`,
+		filter.StartDate, filter.EndDate).Scan(&d.ProductSalesTotal); err != nil {
+		return nil, fmt.Errorf("dashboard product sales total: %w", err)
+	}
+
+	rows, err = r.pool.Query(ctx, `
+		SELECT p.product_code,p.name,SUM(i.qty)::BIGINT,SUM(i.subtotal)
+		FROM cdt.sales_orders s
+		JOIN cdt.sales_order_items i ON i.so_id=s.id
+		JOIN cdt.products p ON p.id=i.product_id
+		WHERE s.status='Active'
+		  AND ($1::date IS NULL OR s.so_date >= $1::date)
+		  AND ($2::date IS NULL OR s.so_date <= $2::date)
+		GROUP BY p.id,p.product_code,p.name
+		ORDER BY SUM(i.subtotal) DESC,SUM(i.qty) DESC,p.name,p.product_code
+		LIMIT 10`, filter.StartDate, filter.EndDate)
+	if err != nil {
+		return nil, fmt.Errorf("dashboard top products query: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var product domain.DashboardProduct
+		if err := rows.Scan(&product.ProductCode, &product.ProductName, &product.Quantity, &product.Revenue); err != nil {
+			return nil, fmt.Errorf("scan dashboard top product: %w", err)
+		}
+		d.TopProducts = append(d.TopProducts, product)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate dashboard top products: %w", err)
+	}
+	rows.Close()
+
+	rows, err = r.pool.Query(ctx, `
+		SELECT c.customer_code,c.name,COUNT(s.id)::BIGINT,SUM(s.gross_total)
+		FROM cdt.sales_orders s
+		JOIN cdt.customers c ON c.id=s.customer_id
+		WHERE s.status='Active'
+		  AND ($1::date IS NULL OR s.so_date >= $1::date)
+		  AND ($2::date IS NULL OR s.so_date <= $2::date)
+		GROUP BY c.id,c.customer_code,c.name
+		ORDER BY SUM(s.gross_total) DESC,COUNT(s.id) DESC,c.name,c.customer_code
+		LIMIT 10`, filter.StartDate, filter.EndDate)
+	if err != nil {
+		return nil, fmt.Errorf("dashboard top customers query: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var customer domain.DashboardCustomer
+		if err := rows.Scan(&customer.CustomerCode, &customer.CustomerName, &customer.OrderCount, &customer.Revenue); err != nil {
+			return nil, fmt.Errorf("scan dashboard top customer: %w", err)
+		}
+		d.TopCustomers = append(d.TopCustomers, customer)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate dashboard top customers: %w", err)
 	}
 	return d, nil
 }

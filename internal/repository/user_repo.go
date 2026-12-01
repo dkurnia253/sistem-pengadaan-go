@@ -9,11 +9,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
 )
 
 // ErrNotFound is returned when a requested record does not exist.
 var ErrNotFound = errors.New("record not found")
+var ErrInactiveRole = errors.New("role is inactive")
 
 // UserRepository handles parameterized SQL operations for users and sessions.
 type UserRepository struct {
@@ -104,9 +106,14 @@ func (r *UserRepository) CreateUser(ctx context.Context, u *domain.User, actorID
 		RETURNING id
 	`
 	var id int64
-	err := r.pool.QueryRow(ctx, q,
-		u.Username, u.PasswordHash, u.FullName, u.Email, u.Phone, u.BioTitle, u.RoleID, u.IsActive, actorID,
-	).Scan(&id)
+	err := db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		if err := requireActiveRole(ctx, tx, u.RoleID); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, q,
+			u.Username, u.PasswordHash, u.FullName, u.Email, u.Phone, u.BioTitle, u.RoleID, u.IsActive, actorID,
+		).Scan(&id)
+	})
 	if err != nil {
 		return 0, fmt.Errorf("create user: %w", err)
 	}
@@ -120,12 +127,36 @@ func (r *UserRepository) UpdateUserByAdmin(ctx context.Context, id, roleID int64
 		    updated_at = NOW(), updated_by = $7
 		WHERE id = $8
 	`
-	ct, err := r.pool.Exec(ctx, q, roleID, isActive, fullName, email, phone, bioTitle, actorID, id)
+	err := db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		if err := requireActiveRole(ctx, tx, roleID); err != nil {
+			return err
+		}
+		ct, err := tx.Exec(ctx, q, roleID, isActive, fullName, email, phone, bioTitle, actorID, id)
+		if err != nil {
+			return err
+		}
+		if ct.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 	if err != nil {
 		return fmt.Errorf("update user: %w", err)
 	}
-	if ct.RowsAffected() == 0 {
+	return nil
+}
+
+func requireActiveRole(ctx context.Context, tx pgx.Tx, roleID int64) error {
+	var active bool
+	err := tx.QueryRow(ctx, `SELECT is_active FROM cdt.roles WHERE id=$1 FOR SHARE`, roleID).Scan(&active)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !active {
+		return ErrInactiveRole
 	}
 	return nil
 }

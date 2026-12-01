@@ -16,6 +16,7 @@ type Company struct {
 	BankAccountNo   string
 	BankAccountName string
 	LegalNotes      string
+	LogoPath        string
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }

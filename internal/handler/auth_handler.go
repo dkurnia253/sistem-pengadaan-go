@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"errors"
 	"log"
 	"net/http"
+	"strings"
 
+	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/middleware"
 	"sistem-pengadaan-go/internal/service"
 )
@@ -63,11 +66,36 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AuthHandler) Home(w http.ResponseWriter, r *http.Request) {
-	dashboard, err := h.m5.GetDashboard(r.Context())
+	filter := domain.DashboardFilter{}
+	startDate := strings.TrimSpace(r.URL.Query().Get("start_date"))
+	endDate := strings.TrimSpace(r.URL.Query().Get("end_date"))
+	if startDate != "" {
+		parsed, err := parseDate(startDate)
+		if err != nil {
+			http.Error(w, "tanggal awal tidak valid", http.StatusBadRequest)
+			return
+		}
+		filter.StartDate = &parsed
+	}
+	if endDate != "" {
+		parsed, err := parseDate(endDate)
+		if err != nil {
+			http.Error(w, "tanggal akhir tidak valid", http.StatusBadRequest)
+			return
+		}
+		filter.EndDate = &parsed
+	}
+	dashboard, err := h.m5.GetDashboard(r.Context(), filter)
 	if err != nil {
+		if errors.Is(err, service.ErrInvalidDashboardRange) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		log.Printf("dashboard: load metrics: %v", err)
 		http.Error(w, "gagal memuat dashboard", http.StatusInternalServerError)
 		return
 	}
-	h.renderer.RenderPage(w, r, "home.html", "Dashboard Penjualan", "dashboard", map[string]any{"Dashboard": dashboard})
+	h.renderer.RenderPage(w, r, "home.html", "Dashboard Penjualan", "dashboard", map[string]any{
+		"Dashboard": dashboard, "StartDate": startDate, "EndDate": endDate,
+	})
 }

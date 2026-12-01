@@ -1,8 +1,11 @@
 package handler
 
 import (
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
+	"os"
 	"strconv"
 
 	"sistem-pengadaan-go/internal/domain"
@@ -27,6 +30,7 @@ func NewMasterHandler(master *service.MasterService, acl *service.ACLService, re
 func (h *MasterHandler) ShowCompany(w http.ResponseWriter, r *http.Request) {
 	c, err := h.master.GetCompany(r.Context())
 	if err != nil {
+		log.Printf("company: load profile: %v", err)
 		redirectWithMsg(w, r, "/", "error", "Gagal memuat data perusahaan")
 		return
 	}
@@ -40,11 +44,30 @@ func (h *MasterHandler) ShowCompany(w http.ResponseWriter, r *http.Request) {
 
 func (h *MasterHandler) SaveCompany(w http.ResponseWriter, r *http.Request) {
 	user := middleware.CurrentUser(r.Context())
-	if err := r.ParseForm(); err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, companyLogoMaxBytes+64*1024)
+	if err := r.ParseMultipartForm(256 * 1024); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			redirectWithMsg(w, r, "/master/company", "error", "Ukuran unggahan terlalu besar; logo maksimal 2 MB")
+			return
+		}
 		redirectWithMsg(w, r, "/master/company", "error", "Form tidak valid")
 		return
 	}
-	id, _ := strconv.ParseInt(r.FormValue("id"), 10, 64)
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	current, err := h.master.GetCompany(r.Context())
+	if err != nil {
+		log.Printf("company: load profile before save: %v", err)
+		redirectWithMsg(w, r, "/master/company", "error", "Gagal memuat data perusahaan")
+		return
+	}
+	id, err := strconv.ParseInt(r.FormValue("id"), 10, 64)
+	if err != nil || id < 0 || (current == nil && id != 0) || (current != nil && id != current.ID) {
+		redirectWithMsg(w, r, "/master/company", "error", "ID data perusahaan tidak valid")
+		return
+	}
 	c := &domain.Company{
 		ID:              id,
 		Name:            r.FormValue("name"),
@@ -59,9 +82,43 @@ func (h *MasterHandler) SaveCompany(w http.ResponseWriter, r *http.Request) {
 		BankAccountName: r.FormValue("bank_account_name"),
 		LegalNotes:      r.FormValue("legal_notes"),
 	}
+	var oldLogo string
+	if current != nil {
+		oldLogo = current.LogoPath
+		c.LogoPath = current.LogoPath
+	}
+	upload, header, err := r.FormFile("logo")
+	var uploadedLogoPath string
+	if err == nil {
+		defer upload.Close()
+		c.LogoPath, err = storeCompanyLogo(upload, header.Filename, header.Header.Get("Content-Type"))
+		if err != nil {
+			if errors.Is(err, errInvalidCompanyLogo) {
+				redirectWithMsg(w, r, "/master/company", "error", errInvalidCompanyLogo.Error())
+			} else {
+				log.Printf("company: store uploaded logo: %v", err)
+				redirectWithMsg(w, r, "/master/company", "error", "Gagal menyimpan logo. Silakan coba kembali")
+			}
+			return
+		}
+		uploadedLogoPath = c.LogoPath
+	} else if !errors.Is(err, http.ErrMissingFile) {
+		redirectWithMsg(w, r, "/master/company", "error", "Gagal membaca file logo")
+		return
+	}
 	if err := h.master.SaveCompany(r.Context(), c, user.ID); err != nil {
+		if uploadedLogoPath != "" {
+			if removeErr := removeCompanyLogo(uploadedLogoPath); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+				log.Printf("company: remove unreferenced logo after save failure: %v", removeErr)
+			}
+		}
 		redirectWithMsg(w, r, "/master/company", "error", "Gagal menyimpan: "+err.Error())
 		return
+	}
+	if oldLogo != "" && oldLogo != c.LogoPath {
+		if err := removeCompanyLogo(oldLogo); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("company: remove previous logo: %v", err)
+		}
 	}
 	redirectWithMsg(w, r, "/master/company", "success", "Data perusahaan berhasil disimpan")
 }

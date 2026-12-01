@@ -14,6 +14,187 @@
     return `${rounded < 0 ? "-" : ""}Rp ${rupiahNumber.format(Math.abs(rounded))}`;
   };
 
+  function positionComboListbox(input, listbox) {
+    const bounds = input.getBoundingClientRect();
+    const width = Math.min(bounds.width, window.innerWidth - 16);
+    const maxHeight = Math.min(288, window.innerHeight - 16);
+    const listHeight = Math.min(Math.max(listbox.scrollHeight, 48), maxHeight);
+    const spaceBelow = window.innerHeight - bounds.bottom;
+    const openAbove = spaceBelow < listHeight + 8 && bounds.top > spaceBelow;
+    listbox.style.left = `${Math.max(8, Math.min(bounds.left, window.innerWidth - width - 8))}px`;
+    listbox.style.width = `${width}px`;
+    listbox.style.maxHeight = `${maxHeight}px`;
+    listbox.style.top = `${openAbove ? Math.max(8, bounds.top - listHeight - 4) : Math.min(window.innerHeight - listHeight - 8, bounds.bottom + 4)}px`;
+  }
+
+  const comparisonChart = document.getElementById("dashboardComparisonChart");
+  if (comparisonChart) {
+    const values = [
+      { label: "PO Approved", value: Number(comparisonChart.dataset.po), color: "#475569" },
+      { label: "Invoice bruto", value: Number(comparisonChart.dataset.gross), color: "#1d4ed8" },
+      { label: "Net invoice", value: Number(comparisonChart.dataset.net), color: "#047857" },
+    ];
+    const bars = comparisonChart.querySelector("[data-comparison-bars]");
+    const chartDescription = comparisonChart.querySelector("#profitChartDescription");
+    const maximum = Math.max(1, ...values.map((entry) => Math.max(0, entry.value)));
+    const svgNS = "http://www.w3.org/2000/svg";
+
+    values.forEach((entry, index) => {
+      const x = 58 + index * 138;
+      const height = Math.max(2, Math.max(0, entry.value) / maximum * 122);
+      const rect = document.createElementNS(svgNS, "rect");
+      rect.setAttribute("x", String(x));
+      rect.setAttribute("y", String(174 - height));
+      rect.setAttribute("width", "72");
+      rect.setAttribute("height", String(height));
+      rect.setAttribute("rx", "5");
+      rect.setAttribute("fill", entry.color);
+      bars.appendChild(rect);
+
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("x", String(x + 36));
+      label.setAttribute("y", "198");
+      label.setAttribute("text-anchor", "middle");
+      label.setAttribute("fill", "#334155");
+      label.setAttribute("font-size", "12");
+      label.textContent = entry.label;
+      bars.appendChild(label);
+    });
+
+    chartDescription.textContent = values.map((entry) => `${entry.label}: ${window.formatIDR(entry.value)}`).join(". ");
+    const chartDetails = document.createElement("dl");
+    chartDetails.className = "mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3";
+    values.forEach((entry) => {
+      const row = document.createElement("div");
+      row.className = "flex items-center justify-between gap-3";
+      const label = document.createElement("dt");
+      label.className = "text-slate-600";
+      label.textContent = entry.label;
+      const value = document.createElement("dd");
+      value.className = "font-semibold tabular-nums text-slate-900";
+      value.textContent = window.formatIDR(entry.value);
+      row.append(label, value);
+      chartDetails.appendChild(row);
+    });
+    comparisonChart.appendChild(chartDetails);
+  }
+
+  const monthlySalesChart = document.getElementById("dashboardMonthlySalesChart");
+  if (monthlySalesChart) {
+    const monthlySales = Array.from(document.querySelectorAll("[data-monthly-sales-row]"))
+      .map((row) => ({
+        month: row.dataset.month,
+        salesOrder: Number(row.dataset.salesOrder) || 0,
+        invoice: Number(row.dataset.invoice) || 0,
+      }))
+      .reverse();
+    const bars = monthlySalesChart.querySelector("[data-monthly-sales-bars]");
+    if (monthlySales.length && bars) {
+      const width = Math.max(480, monthlySales.length * 76 + 24);
+      const step = (width - 72) / monthlySales.length;
+      const baseline = 188;
+      const top = 36;
+      const maximum = Math.max(1, ...monthlySales.flatMap((month) => [month.salesOrder, month.invoice]));
+      const svgNS = "http://www.w3.org/2000/svg";
+      monthlySalesChart.setAttribute("viewBox", `0 0 ${width} 240`);
+      monthlySalesChart.setAttribute("width", String(width));
+      bars.appendChild(document.createElementNS(svgNS, "line"));
+      const axis = bars.lastChild;
+      axis.setAttribute("x1", "28");
+      axis.setAttribute("x2", String(width - 16));
+      axis.setAttribute("y1", String(baseline));
+      axis.setAttribute("y2", String(baseline));
+      axis.setAttribute("stroke", "#cbd5e1");
+      axis.setAttribute("stroke-width", "1");
+
+      monthlySales.forEach((month, index) => {
+        const group = document.createElementNS(svgNS, "g");
+        const center = 36 + step * (index + 0.5);
+        const items = [
+          { label: "Sales Order", value: month.salesOrder, offset: -10, color: "#1d4ed8" },
+          { label: "Invoice Terbit", value: month.invoice, offset: 10, color: "#047857" },
+        ];
+        items.forEach((item) => {
+          const height = item.value > 0 ? Math.max(2, item.value / maximum * (baseline - top)) : 0;
+          const rect = document.createElementNS(svgNS, "rect");
+          rect.setAttribute("x", String(center + item.offset - 8));
+          rect.setAttribute("y", String(baseline - height));
+          rect.setAttribute("width", "16");
+          rect.setAttribute("height", String(height));
+          rect.setAttribute("rx", "3");
+          rect.setAttribute("fill", item.color);
+          const title = document.createElementNS(svgNS, "title");
+          title.textContent = `${month.month} — ${item.label}: ${window.formatIDR(item.value)}`;
+          rect.appendChild(title);
+          group.appendChild(rect);
+        });
+        const label = document.createElementNS(svgNS, "text");
+        label.setAttribute("x", String(center));
+        label.setAttribute("y", "212");
+        label.setAttribute("text-anchor", "middle");
+        label.setAttribute("fill", "#334155");
+        label.setAttribute("font-size", "11");
+        label.textContent = month.month;
+        group.appendChild(label);
+        bars.appendChild(group);
+      });
+    }
+  }
+
+  const productSalesChart = document.getElementById("dashboardProductSalesChart");
+  if (productSalesChart) {
+    const products = Array.from(document.querySelectorAll("[data-product-sales-row]"))
+      .map((row) => ({
+        name: row.dataset.productName,
+        value: Number(row.dataset.productRevenue) || 0,
+      }));
+    const total = Math.max(0, Number(productSalesChart.dataset.total) || 0);
+    const rankedTotal = products.reduce((sum, product) => sum + product.value, 0);
+    const otherSales = Math.max(0, total - rankedTotal);
+    if (otherSales > 0) products.push({ name: "Lainnya", value: otherSales });
+
+    const slices = productSalesChart.querySelector("[data-product-sales-slices]");
+    const circumference = 2 * Math.PI * 72;
+    const colors = ["#1d4ed8", "#047857", "#b45309", "#7c3aed", "#be123c", "#0e7490", "#4d7c0f", "#a21caf", "#c2410c", "#475569", "#94a3b8"];
+    let offset = 0;
+    if (slices && total > 0) {
+      products.forEach((product, index) => {
+        if (product.value <= 0) return;
+        const length = product.value / total * circumference;
+        const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        circle.setAttribute("cx", "110");
+        circle.setAttribute("cy", "110");
+        circle.setAttribute("r", "72");
+        circle.setAttribute("fill", "none");
+        circle.setAttribute("stroke", colors[index % colors.length]);
+        circle.setAttribute("stroke-width", "28");
+        circle.setAttribute("stroke-dasharray", `${length} ${circumference - length}`);
+        circle.setAttribute("stroke-dashoffset", String(-offset));
+        circle.setAttribute("aria-hidden", "true");
+        const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+        title.textContent = `${product.name}: ${window.formatIDR(product.value)}`;
+        circle.appendChild(title);
+        slices.appendChild(circle);
+        offset += length;
+      });
+    }
+  }
+
+  const companyLogoInput = document.getElementById("companyLogoInput");
+  let companyLogoPreviewURL = "";
+  companyLogoInput?.addEventListener("change", () => {
+    const file = companyLogoInput.files?.[0];
+    if (!file) return;
+    const preview = document.getElementById("companyLogoPreview");
+    if (companyLogoPreviewURL) URL.revokeObjectURL(companyLogoPreviewURL);
+    companyLogoPreviewURL = URL.createObjectURL(file);
+    const image = document.createElement("img");
+    image.className = "h-full w-full object-contain";
+    image.alt = "Pratinjau logo perusahaan";
+    image.src = companyLogoPreviewURL;
+    preview.replaceChildren(image);
+  });
+
   function readPreferences() {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
@@ -191,6 +372,7 @@
       listbox.id = `searchableOptions${searchableSelectIndex}`;
       listbox.setAttribute("role", "listbox");
       listbox.setAttribute("aria-label", input.getAttribute("aria-label"));
+      listbox.dataset.positionFor = input.id;
       input.setAttribute("aria-controls", listbox.id);
 
       if (!select.id) select.id = `searchableSelect${searchableSelectIndex}`;
@@ -206,6 +388,7 @@
       select.setAttribute("aria-hidden", "true");
       select.required = false;
       input.value = select.selectedOptions[0]?.value ? select.selectedOptions[0].textContent.trim() : "";
+      document.body.appendChild(listbox);
 
       let items = [];
       let activeIndex = -1;
@@ -214,6 +397,10 @@
       let requestNumber = 0;
       const minLength = Number(select.dataset.searchableMinLength || 4);
       input.minLength = minLength;
+
+      function positionListbox() {
+        positionComboListbox(input, listbox);
+      }
 
       function closeList() {
         listbox.classList.add("hidden");
@@ -230,6 +417,7 @@
         status.textContent = message;
         listbox.appendChild(status);
         listbox.classList.remove("hidden");
+        positionListbox();
         input.setAttribute("aria-expanded", "true");
       }
 
@@ -282,6 +470,7 @@
           listbox.appendChild(button);
         });
         listbox.classList.remove("hidden");
+        positionListbox();
         input.setAttribute("aria-expanded", "true");
       }
 
@@ -408,11 +597,25 @@
 
   document.addEventListener("click", (event) => {
     document.querySelectorAll(".searchable-combobox").forEach((wrapper) => {
-      if (wrapper.contains(event.target)) return;
-      wrapper.querySelector('[role="listbox"]')?.classList.add("hidden");
+      const listbox = document.getElementById(wrapper.querySelector('[role="combobox"]')?.getAttribute("aria-controls"));
+      if (wrapper.contains(event.target) || listbox?.contains(event.target)) return;
+      listbox?.classList.add("hidden");
       wrapper.querySelector(".searchable-combobox-input")?.setAttribute("aria-expanded", "false");
     });
   });
+
+  function repositionOpenComboboxes() {
+    document.querySelectorAll(".searchable-combobox-list:not(.hidden)").forEach((listbox) => {
+      const input = document.getElementById(listbox.dataset.positionFor);
+      if (!input || !input.isConnected) {
+        listbox.remove();
+        return;
+      }
+      positionComboListbox(input, listbox);
+    });
+  }
+  window.addEventListener("scroll", repositionOpenComboboxes, true);
+  window.addEventListener("resize", repositionOpenComboboxes);
 
   document.querySelectorAll("[data-modal-target]").forEach((trigger) => {
     trigger.addEventListener("click", () => {

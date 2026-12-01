@@ -47,7 +47,7 @@ Skills provide specialized procedures. Load the corresponding `SKILL.md` only wh
 - **Master Vendor:** `VND<YYYY><4-digit serial>` (e.g., `VND20260001`)
 
 ## Menu & Module Structure
-1. **Dashboard Penjualan:** Sales contract KPIs, invoiced totals, settled (`Cair Lunas`) totals, pending (`Menunggu SP2D`) counts, monthly sales trend, billing status summary, and an executive comparison of approved PO costs against invoice gross/net amounts and margins.
+1. **Dashboard Penjualan:** Sales contract KPIs, invoiced totals, settled (`Cair Lunas`) totals, pending (`Menunggu SP2D`) counts, monthly sales trend, billing status summary, and an executive comparison of approved PO costs against invoice gross/net amounts and margins. Dashboard metrics, charts, and tables honor an optional inclusive `start_date` / `end_date` filter interpreted in `Asia/Jakarta`.
 2. **Sales** (sub-menus):
    - **Sales Order:** Create/edit SO, minimum date today (`WIB`), select Master Customer & Master Product, pull selling price from Master Harga, prevent duplicate items per SO, calculate subtotals & gross contract total, track delivery status (`Open`, `Partial Delivered`, `Delivered`).
    - **Sales Return:** Placeholder screen/route marked **Under Development**, registered in ACL permissions.
@@ -64,13 +64,14 @@ Skills provide specialized procedures. Load the corresponding `SKILL.md` only wh
    - **Master Harga:** `Kode Produk` (from Master Produk), `Nama Produk` (from Master Produk), `Kode Vendor`, `Nama Vendor`, `Harga Beli`, `Margin Vendor (%)`, and auto-calculated `Harga Jual = Harga Beli + (Harga Beli * Margin Vendor / 100)`.
    - **Master Customer:** Auto `Kode Customer` (`CUSyyyy0001`), `Nama Customer`, `Alamat`, `PIC`, `No. Telp`, `No. HP`, `Email`, notes.
    - **Master Vendor:** Auto `Kode Vendor` (`VNDyyyy0001`), `Nama Vendor`, `Alamat`, `PIC`, `No. Telp`, `No. HP`, `Email`, notes.
-   - **Master Perusahaan:** Company profile (`Nama Perusahaan`, `Alamat`, `No. Telp`, `Email`, `NPWP`, director/signatory info, legal/bank info).
+   - **Master Perusahaan:** Company profile (`Nama Perusahaan`, `Alamat`, `No. Telp`, `Email`, `NPWP`, director/signatory info, legal/bank info), plus a locally stored JPG/PNG logo (maximum 2 MB) served from `/uploads/company/`.
    - **Master Pajak:** Configurable PPN/PPh 22 rates with effective date and one active tax configuration. Every sales invoice snapshots the active PPN and PPh 22 rates at issuance, so later tax regulation changes do not alter historical invoice calculations.
-6. **Master User (ACL):** Accessible **only** to `SUPERADMIN`. Manage users (create, activate/deactivate, reset password, assign role/group) and configure granular permissions (`create`, `read`, `update`, `cancel`, `delete`) both by **Role/Group** and **Per-User Module Override**. `DIREKTUR` and `MANAGER` start with read-only access across registered business modules; `SUPERADMIN` can grant additional actions through the role matrix. Enforce ACL in both backend middleware/handlers and frontend UI.
+6. **Administration — Master User and Master Role (ACL):** Master User remains accessible **only** to `SUPERADMIN`. Master Role manages role names/descriptions and activation; role codes are immutable after creation, `SUPERADMIN` cannot be deactivated, and a role assigned to an active user cannot be deactivated. Role Permissions manages granular actions (`create`, `read`, `update`, `cancel`, `delete`) by role, while Master User retains per-user module overrides. `DIREKTUR` and `MANAGER` start with read-only access across registered business modules; only authorized users with `master_role` ACL permissions can manage roles and role permissions.
 7. **User Profile:** Accessible to any authenticated user to view active role and update `Username` (login name), `Password` (verified against current password, hashed with `bcrypt`), and bio data (`Nama Lengkap`, email, phone, bio/title).
 
 ## Security & Engineering Standards
 - Hash passwords with `bcrypt`; use secure session tokens/cookies (`HttpOnly`, `SameSite`). Seed an initial `SUPERADMIN` account safely from environment variables (or documented bootstrap config).
 - Always use parameterized SQL queries (`$1`, `$2`, ...); never concatenate user input into SQL strings.
+- Run migration `0007_dashboard_filters_company_logo_master_roles.sql` before using the logo column or Master Role menu. The server stores uploaded logo files under the local `uploads/company/` directory; deployers must provide write access and persistent storage for that directory.
 - Keep layers clean and modular (`config`, `db`/`migrations`, `domain`/`model`, `repository`, `service`, `handler`/`middleware`, and frontend assets).
 - Keep changes focused, well-structured, and easy to verify at each milestone.

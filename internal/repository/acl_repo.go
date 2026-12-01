@@ -2,10 +2,13 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
 )
 
@@ -63,6 +66,87 @@ func (r *ACLRepository) ListRoles(ctx context.Context) ([]domain.Role, error) {
 		roles = append(roles, rl)
 	}
 	return roles, rows.Err()
+}
+
+func (r *ACLRepository) ListActiveRoles(ctx context.Context) ([]domain.Role, error) {
+	const q = `
+		SELECT id, code, name, description, is_active, created_at, updated_at
+		FROM cdt.roles
+		WHERE is_active = TRUE
+		ORDER BY id ASC
+	`
+	rows, err := r.pool.Query(ctx, q)
+	if err != nil {
+		return nil, fmt.Errorf("list active roles: %w", err)
+	}
+	defer rows.Close()
+	var roles []domain.Role
+	for rows.Next() {
+		var role domain.Role
+		if err := rows.Scan(&role.ID, &role.Code, &role.Name, &role.Description, &role.IsActive, &role.CreatedAt, &role.UpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan active role: %w", err)
+		}
+		roles = append(roles, role)
+	}
+	return roles, rows.Err()
+}
+
+func (r *ACLRepository) IsRoleActive(ctx context.Context, roleID int64) (bool, error) {
+	var active bool
+	err := r.pool.QueryRow(ctx, `SELECT is_active FROM cdt.roles WHERE id=$1`, roleID).Scan(&active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	return active, err
+}
+
+func (r *ACLRepository) CreateRole(ctx context.Context, role *domain.Role, actorID int64) error {
+	return r.pool.QueryRow(ctx, `
+		INSERT INTO cdt.roles (code,name,description,is_active,created_by,updated_by)
+		VALUES ($1,$2,$3,TRUE,$4,$4)
+		RETURNING id,created_at,updated_at`,
+		role.Code, role.Name, role.Description, actorID,
+	).Scan(&role.ID, &role.CreatedAt, &role.UpdatedAt)
+}
+
+func (r *ACLRepository) UpdateRole(ctx context.Context, role *domain.Role, actorID int64) error {
+	ct, err := r.pool.Exec(ctx, `
+		UPDATE cdt.roles SET name=$1,description=$2,updated_at=NOW(),updated_by=$3
+		WHERE id=$4`,
+		role.Name, role.Description, actorID, role.ID)
+	if err != nil {
+		return fmt.Errorf("update role: %w", err)
+	}
+	if ct.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (r *ACLRepository) SetRoleActive(ctx context.Context, id int64, active bool, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var code string
+		if err := tx.QueryRow(ctx, `SELECT code FROM cdt.roles WHERE id=$1 FOR UPDATE`, id).Scan(&code); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if !active {
+			if code == domain.RoleSuperadmin {
+				return fmt.Errorf("role SUPERADMIN tidak dapat dinonaktifkan")
+			}
+			var activeUsers int
+			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM cdt.users WHERE role_id=$1 AND is_active=TRUE`, id).Scan(&activeUsers); err != nil {
+				return err
+			}
+			if activeUsers > 0 {
+				return fmt.Errorf("role masih digunakan oleh %d user aktif", activeUsers)
+			}
+		}
+		_, err := tx.Exec(ctx, `UPDATE cdt.roles SET is_active=$1,updated_at=NOW(),updated_by=$2 WHERE id=$3`, active, actorID, id)
+		return err
+	})
 }
 
 // GetEffectivePermissions resolves role permissions merged with per-user overrides.
@@ -134,23 +218,25 @@ func (r *ACLRepository) GetRolePermissions(ctx context.Context, roleID int64) ([
 	return items, rows.Err()
 }
 
-func (r *ACLRepository) UpsertRolePermission(ctx context.Context, roleID int64, moduleCode string, perms domain.PermissionSet) error {
-	const q = `
-		INSERT INTO cdt.role_permissions (role_id, module_code, can_create, can_read, can_update, can_cancel, can_delete)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (role_id, module_code) DO UPDATE SET
-			can_create = EXCLUDED.can_create,
-			can_read   = EXCLUDED.can_read,
-			can_update = EXCLUDED.can_update,
-			can_cancel = EXCLUDED.can_cancel,
-			can_delete = EXCLUDED.can_delete
-	`
-	if _, err := r.pool.Exec(ctx, q,
-		roleID, moduleCode, perms.Create, perms.Read, perms.Update, perms.Cancel, perms.Delete,
-	); err != nil {
-		return fmt.Errorf("upsert role permission: %w", err)
-	}
-	return nil
+func (r *ACLRepository) SaveRolePermissions(ctx context.Context, roleID int64, permissions map[string]domain.PermissionSet) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		for moduleCode, permission := range permissions {
+			_, err := tx.Exec(ctx, `
+				INSERT INTO cdt.role_permissions (role_id,module_code,can_create,can_read,can_update,can_cancel,can_delete)
+				VALUES ($1,$2,$3,$4,$5,$6,$7)
+				ON CONFLICT (role_id,module_code) DO UPDATE SET
+					can_create=EXCLUDED.can_create,
+					can_read=EXCLUDED.can_read,
+					can_update=EXCLUDED.can_update,
+					can_cancel=EXCLUDED.can_cancel,
+					can_delete=EXCLUDED.can_delete`,
+				roleID, moduleCode, permission.Create, permission.Read, permission.Update, permission.Cancel, permission.Delete)
+			if err != nil {
+				return fmt.Errorf("save role permission: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 func (r *ACLRepository) GetUserOverrides(ctx context.Context, userID int64) ([]domain.UserPermissionOverride, error) {

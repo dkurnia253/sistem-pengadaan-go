@@ -1,14 +1,92 @@
 {{define "content"}}
-<div class="page-header mb-6 flex items-center justify-between"><div><h1 class="text-xl font-semibold tracking-tight text-slate-900">Dashboard Penjualan</h1><p class="mt-1 text-sm text-slate-600">Ringkasan kontrak, invoice, pembayaran, dan biaya pengadaan</p></div><span class="inline-flex items-center rounded-full bg-blue-100 px-3 py-1 text-xs font-semibold text-blue-900">{{.User.RoleCode}}</span></div>
-<section class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indikator penjualan">
-  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="text-sm font-medium text-slate-600">Omzet Kontrak SO</h2><p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{{idr .Dashboard.ContractAmount}}</p></article>
-  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="text-sm font-medium text-slate-600">Omzet Invoice Terbit</h2><p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{{idr .Dashboard.IssuedAmount}}</p></article>
-  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="text-sm font-medium text-slate-600">Omzet Cair Lunas</h2><p class="mt-2 text-2xl font-semibold tracking-tight text-emerald-800 tabular-nums">{{idr .Dashboard.SettledAmount}}</p></article>
-  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"><h2 class="text-sm font-medium text-slate-600">Invoice Menunggu SP2D</h2><p class="mt-2 text-2xl font-semibold tracking-tight text-amber-800 tabular-nums">{{.Dashboard.PendingCount}} <span class="text-base font-medium">dokumen</span></p></article>
+<div class="page-header mb-6 flex items-center justify-between">
+  <div>
+    <h1 class="text-xl font-semibold tracking-tight text-slate-900">Dashboard Penjualan</h1>
+    <p class="mt-1 text-sm text-slate-600">Ringkasan penjualan, pengadaan, laba, dan persediaan</p>
+  </div>
+</div>
+
+<form method="get" action="/" class="mb-6 flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end">
+  <div class="w-full sm:max-w-56">
+    <label for="dashboardStartDate" class="mb-1 block text-sm font-medium text-slate-700">Tanggal awal</label>
+    <input id="dashboardStartDate" name="start_date" type="date" value="{{.StartDate}}" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+  </div>
+  <div class="w-full sm:max-w-56">
+    <label for="dashboardEndDate" class="mb-1 block text-sm font-medium text-slate-700">Tanggal akhir</label>
+    <input id="dashboardEndDate" name="end_date" type="date" value="{{.EndDate}}" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800">Terapkan Filter</button>
+    <a href="/" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Reset</a>
+  </div>
+</form>
+
+<section class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Ringkasan penjualan">
+  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <h2 class="text-sm font-medium text-slate-600">Total Penjualan SO</h2>
+    <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{{idr .Dashboard.ContractAmount}}</p>
+  </article>
+  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <h2 class="text-sm font-medium text-slate-600">Total Penjualan Invoice</h2>
+    <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{{idr .Dashboard.IssuedAmount}}</p>
+  </article>
+  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <h2 class="text-sm font-medium text-slate-600">Total PO</h2>
+    <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{{idr .Dashboard.TotalPOAmount}}</p>
+    <p class="mt-1 text-xs text-slate-600">Pending dan Approved; PO ditolak atau batal tidak dihitung.</p>
+  </article>
+  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <h2 class="text-sm font-medium text-slate-600">Total Keuntungan</h2>
+    <p class="mt-2 text-2xl font-semibold tracking-tight text-emerald-800 tabular-nums">{{idr .Dashboard.TotalProfit}}</p>
+    <p class="mt-1 text-xs text-slate-600">Invoice Cair Lunas: {{idr .Dashboard.SettledAmount}}</p>
+    <p class="mt-1 text-xs text-slate-600">Biaya PO terkait: {{idr .Dashboard.SettledPOCost}}</p>
+  </article>
+  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <h2 class="text-sm font-medium text-slate-600">Total Margin</h2>
+    <p class="mt-2 text-xl font-semibold tracking-tight text-slate-900 tabular-nums">{{idr .Dashboard.TotalProfit}}</p>
+    <p class="mt-1 text-sm font-semibold text-blue-800 tabular-nums">{{printf "%.0f%%" .Dashboard.TotalMarginPercent}}</p>
+    <p class="mt-1 text-xs text-slate-600">Berdasarkan invoice Cair Lunas.</p>
+  </article>
+  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <h2 class="text-sm font-medium text-slate-600">Outstanding Invoice</h2>
+    <p class="mt-2 text-2xl font-semibold tracking-tight text-amber-800 tabular-nums">{{idr .Dashboard.OutstandingAmount}}</p>
+    <p class="mt-1 text-xs text-slate-600">{{.Dashboard.OutstandingCount}} dokumen belum Cair Lunas.</p>
+  </article>
+  <article class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:col-span-2 xl:col-span-2">
+    <h2 class="text-sm font-medium text-slate-600">Nilai Stock Baik Tersedia</h2>
+    <p class="mt-2 text-2xl font-semibold tracking-tight text-slate-900 tabular-nums">{{idr .Dashboard.StockValuation}}</p>
+    <p class="mt-1 text-xs text-slate-600">Stock tersedia dikali harga beli Master Harga; nilai ini merupakan snapshot saat ini.</p>
+  </article>
 </section>
+
 <section class="mb-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="profitComparisonHeading">
-  <div class="border-b border-slate-200 px-5 py-4"><h2 id="profitComparisonHeading" class="font-semibold text-slate-900">Perbandingan PO Disetujui vs Sales Invoice</h2><p class="mt-1 text-sm text-slate-600">Laba bruto = invoice bruto dikurangi PO Approved; laba neto = nilai net invoice dikurangi PO Approved. Margin dihitung terhadap pendapatan terkait.</p></div>
-  <div class="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 xl:grid-cols-5">
+  <div class="border-b border-slate-200 px-5 py-4">
+    <h2 id="profitComparisonHeading" class="font-semibold text-slate-900">Perbandingan PO Disetujui vs Sales Invoice</h2>
+    <p class="mt-1 text-sm text-slate-600">Laba bruto dan neto di bawah membandingkan invoice terbit dengan seluruh PO Approved pada rentang tanggal. Total Keuntungan di atas hanya membandingkan PO terkait SO yang invoice-nya Cair Lunas.</p>
+  </div>
+  <figure class="border-b border-slate-200 px-5 py-4" id="dashboardComparisonChart" data-po="{{.Dashboard.ApprovedPOAmount}}" data-gross="{{.Dashboard.IssuedAmount}}" data-net="{{.Dashboard.NetInvoiceAmount}}" role="img" aria-labelledby="profitChartTitle" aria-describedby="profitChartDescription">
+    <figcaption id="profitChartTitle" class="text-sm font-semibold text-slate-900">Biaya PO Approved dan nilai invoice</figcaption>
+    <p id="profitChartDescription" class="sr-only">PO Approved: {{idr .Dashboard.ApprovedPOAmount}}. Invoice bruto: {{idr .Dashboard.IssuedAmount}}. Net invoice: {{idr .Dashboard.NetInvoiceAmount}}.</p>
+    <div class="mt-3 max-w-full overflow-x-auto overscroll-x-contain">
+      <svg class="h-56 min-w-[480px]" viewBox="0 0 480 220" aria-hidden="true" focusable="false">
+        <line x1="30" y1="174" x2="450" y2="174" stroke="#cbd5e1" stroke-width="1"/>
+        <g data-comparison-bars></g>
+      </svg>
+    </div>
+  </figure>
+  <div class="max-w-full overflow-x-auto overscroll-x-contain">
+    <table class="w-full min-w-[760px] text-left text-sm">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr><th scope="col">Metrik</th><th scope="col" class="text-right">PO Approved</th><th scope="col" class="text-right">Invoice Bruto</th><th scope="col" class="text-right">Net Invoice</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row" class="font-medium">Total</th><td class="text-right tabular-nums">{{idr .Dashboard.ApprovedPOAmount}}</td><td class="text-right tabular-nums">{{idr .Dashboard.IssuedAmount}}</td><td class="text-right tabular-nums">{{idr .Dashboard.NetInvoiceAmount}}</td></tr>
+        <tr><th scope="row" class="font-medium">Laba terhadap biaya PO</th><td class="text-right">—</td><td class="text-right tabular-nums">{{idr .Dashboard.GrossProfit}}</td><td class="text-right tabular-nums">{{idr .Dashboard.NetProfit}}</td></tr>
+        <tr><th scope="row" class="font-medium">Margin</th><td class="text-right">—</td><td class="text-right tabular-nums">{{printf "%.0f%%" .Dashboard.GrossMargin}}</td><td class="text-right tabular-nums">{{printf "%.0f%%" .Dashboard.NetMargin}}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="grid grid-cols-1 gap-4 border-t border-slate-200 p-5 sm:grid-cols-2 xl:grid-cols-5">
     <article><h3 class="text-sm font-medium text-slate-600">Biaya PO Disetujui</h3><p class="mt-2 text-xl font-semibold tabular-nums text-slate-900">{{idr .Dashboard.ApprovedPOAmount}}</p></article>
     <article><h3 class="text-sm font-medium text-slate-600">Laba Bruto</h3><p class="mt-2 text-xl font-semibold tabular-nums text-slate-900">{{idr .Dashboard.GrossProfit}}</p></article>
     <article><h3 class="text-sm font-medium text-slate-600">Margin Bruto</h3><p class="mt-2 text-xl font-semibold tabular-nums text-slate-900">{{printf "%.0f%%" .Dashboard.GrossMargin}}</p></article>
@@ -16,8 +94,107 @@
     <article><h3 class="text-sm font-medium text-slate-600">Margin Bersih</h3><p class="mt-2 text-xl font-semibold tabular-nums text-emerald-800">{{printf "%.0f%%" .Dashboard.NetMargin}}</p></article>
   </div>
 </section>
-<div class="grid grid-cols-1 gap-4 xl:grid-cols-12">
-  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:col-span-8" aria-labelledby="monthlyTrendHeading"><div class="border-b border-slate-200 px-5 py-4"><h2 id="monthlyTrendHeading" class="font-semibold text-slate-900">Trend Bulanan</h2></div><div class="max-w-full overflow-x-auto overscroll-x-contain"><table class="w-full min-w-[640px] text-left text-sm"><thead class="bg-slate-50 text-slate-700"><tr><th scope="col">Bulan</th><th scope="col" class="text-right">SO</th><th scope="col" class="text-right">Invoice Terbit</th><th scope="col" class="text-right">Cair Lunas</th></tr></thead><tbody>{{range .Dashboard.Monthly}}<tr><td class="whitespace-nowrap">{{.Month}}</td><td class="whitespace-nowrap text-right tabular-nums">{{idr .ContractAmount}}</td><td class="whitespace-nowrap text-right tabular-nums">{{idr .IssuedAmount}}</td><td class="whitespace-nowrap text-right font-medium tabular-nums">{{idr .SettledAmount}}</td></tr>{{else}}<tr><td colspan="4" class="px-4 py-8 text-center text-slate-600">Belum ada data</td></tr>{{end}}</tbody></table></div></section>
-  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:col-span-4" aria-labelledby="billingStatusHeading"><div class="border-b border-slate-200 px-5 py-4"><h2 id="billingStatusHeading" class="font-semibold text-slate-900">Status Penagihan</h2></div><div class="p-5">{{range .Dashboard.Billing}}<div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 py-3 last:border-0"><div><h3 class="font-semibold text-slate-900">{{.Status}}</h3><p class="text-xs text-slate-600">{{.Count}} dokumen</p></div><strong class="whitespace-nowrap text-sm tabular-nums">{{idr .Amount}}</strong></div>{{else}}<p class="text-sm text-slate-600">Belum ada invoice</p>{{end}}</div></section>
+
+<div class="mb-6 grid grid-cols-1 gap-4 xl:grid-cols-12">
+  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:col-span-8" aria-labelledby="monthlyTrendHeading">
+    <div class="border-b border-slate-200 px-5 py-4">
+      <h2 id="monthlyTrendHeading" class="font-semibold text-slate-900">Grafik Penjualan SO dan Invoice per Bulan</h2>
+      <p class="mt-1 text-sm text-slate-600">Nilai mengikuti rentang tanggal yang dipilih.</p>
+    </div>
+    <figure class="px-5 py-4" aria-labelledby="monthlyChartTitle" aria-describedby="monthlyChartDescription">
+      <figcaption id="monthlyChartTitle" class="sr-only">Perbandingan nilai Sales Order dan invoice berdasarkan bulan</figcaption>
+      <p id="monthlyChartDescription" class="sr-only">Grafik batang berpasangan untuk nilai Sales Order dan invoice. Tabel di bawah menyediakan nilai lengkap.</p>
+      <div class="max-w-full overflow-x-auto overscroll-x-contain">
+        <svg id="dashboardMonthlySalesChart" class="h-64 min-w-[480px]" viewBox="0 0 480 240" aria-hidden="true" focusable="false">
+          <g data-monthly-sales-bars></g>
+        </svg>
+      </div>
+      <div class="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-xs font-medium text-slate-700" aria-hidden="true">
+        <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-blue-700"></i>Sales Order</span>
+        <span><i class="mr-1 inline-block h-2.5 w-2.5 rounded-sm bg-emerald-700"></i>Invoice Terbit</span>
+      </div>
+    </figure>
+    <div class="max-w-full overflow-x-auto overscroll-x-contain">
+      <table id="dashboardMonthlySalesTable" class="w-full min-w-[640px] text-left text-sm">
+        <thead class="bg-slate-50 text-slate-700"><tr><th scope="col">Bulan</th><th scope="col" class="text-right">SO</th><th scope="col" class="text-right">Invoice Terbit</th><th scope="col" class="text-right">Cair Lunas</th></tr></thead>
+        <tbody>
+          {{range .Dashboard.Monthly}}
+          <tr data-monthly-sales-row data-month="{{.Month}}" data-sales-order="{{.ContractAmount}}" data-invoice="{{.IssuedAmount}}">
+            <td class="whitespace-nowrap">{{.Month}}</td><td class="whitespace-nowrap text-right tabular-nums">{{idr .ContractAmount}}</td><td class="whitespace-nowrap text-right tabular-nums">{{idr .IssuedAmount}}</td><td class="whitespace-nowrap text-right font-medium tabular-nums">{{idr .SettledAmount}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="4" class="px-4 py-8 text-center text-slate-600">Belum ada data pada rentang ini.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm xl:col-span-4" aria-labelledby="billingStatusHeading">
+    <div class="border-b border-slate-200 px-5 py-4"><h2 id="billingStatusHeading" class="font-semibold text-slate-900">Status Penagihan</h2></div>
+    <div class="p-5">
+      {{range .Dashboard.Billing}}
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 py-3 last:border-0">
+        <div><h3 class="font-semibold text-slate-900">{{.Status}}</h3><p class="text-xs text-slate-600">{{.Count}} dokumen</p></div>
+        <strong class="whitespace-nowrap text-sm tabular-nums">{{idr .Amount}}</strong>
+      </div>
+      {{else}}
+      <p class="text-sm text-slate-600">Belum ada invoice pada rentang ini.</p>
+      {{end}}
+    </div>
+  </section>
+</div>
+
+<div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="topProductsHeading">
+    <div class="border-b border-slate-200 px-5 py-4">
+      <h2 id="topProductsHeading" class="font-semibold text-slate-900">Top 10 Produk berdasarkan Penjualan SO</h2>
+      <p class="mt-1 text-sm text-slate-600">Peringkat berdasarkan nilai penjualan; kuantitas turut ditampilkan.</p>
+    </div>
+    <figure id="dashboardProductSalesChart" class="flex flex-col items-center gap-4 p-5 sm:flex-row sm:items-center" data-total="{{.Dashboard.ProductSalesTotal}}" aria-labelledby="productChartTitle" aria-describedby="productChartDescription">
+      <figcaption id="productChartTitle" class="sr-only">Donut kontribusi penjualan produk</figcaption>
+      <p id="productChartDescription" class="sr-only">Bagian donut menampilkan kontribusi nilai Sales Order untuk 10 produk teratas dan produk lainnya.</p>
+      <svg class="h-48 w-48 shrink-0" viewBox="0 0 220 220" aria-hidden="true" focusable="false">
+        <circle cx="110" cy="110" r="72" fill="none" stroke="#e2e8f0" stroke-width="28"/>
+        <g data-product-sales-slices transform="rotate(-90 110 110)"></g>
+        <text x="110" y="106" text-anchor="middle" class="fill-slate-700 text-xs font-medium">Penjualan SO</text>
+        <text x="110" y="126" text-anchor="middle" class="fill-slate-900 text-sm font-semibold">{{idr .Dashboard.ProductSalesTotal}}</text>
+      </svg>
+      <p class="text-center text-xs text-slate-600 sm:text-left">Top 10 berdasarkan nilai penjualan. Nilai produk lain dirangkum sebagai “Lainnya”.</p>
+    </figure>
+    <div class="max-w-full overflow-x-auto overscroll-x-contain">
+      <table class="w-full min-w-[600px] text-left text-sm">
+        <thead class="bg-slate-50 text-slate-700"><tr><th scope="col">#</th><th scope="col">Produk</th><th scope="col" class="text-right">Qty SO</th><th scope="col" class="text-right">Nilai Penjualan</th></tr></thead>
+        <tbody>
+          {{range $index, $product := .Dashboard.TopProducts}}
+          <tr data-product-sales-row data-product-name="{{$product.ProductName}}" data-product-revenue="{{$product.Revenue}}">
+            <td>{{add $index 1}}</td><td><span class="font-medium text-slate-900">{{$product.ProductName}}</span><span class="ml-1 text-xs text-slate-600">{{$product.ProductCode}}</span></td><td class="text-right tabular-nums">{{$product.Quantity}}</td><td class="text-right tabular-nums">{{idr $product.Revenue}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="4" class="px-4 py-8 text-center text-slate-600">Belum ada penjualan produk pada rentang ini.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-labelledby="topCustomersHeading">
+    <div class="border-b border-slate-200 px-5 py-4">
+      <h2 id="topCustomersHeading" class="font-semibold text-slate-900">Top 10 Customer berdasarkan Penjualan SO</h2>
+      <p class="mt-1 text-sm text-slate-600">Peringkat berdasarkan total nilai Sales Order aktif.</p>
+    </div>
+    <div class="max-w-full overflow-x-auto overscroll-x-contain">
+      <table class="w-full min-w-[560px] text-left text-sm">
+        <thead class="bg-slate-50 text-slate-700"><tr><th scope="col">#</th><th scope="col">Customer</th><th scope="col" class="text-right">Jumlah SO</th><th scope="col" class="text-right">Nilai Penjualan</th></tr></thead>
+        <tbody>
+          {{range $index, $customer := .Dashboard.TopCustomers}}
+          <tr><td>{{add $index 1}}</td><td><span class="font-medium text-slate-900">{{$customer.CustomerName}}</span><span class="ml-1 text-xs text-slate-600">{{$customer.CustomerCode}}</span></td><td class="text-right tabular-nums">{{$customer.OrderCount}}</td><td class="text-right tabular-nums">{{idr $customer.Revenue}}</td></tr>
+          {{else}}
+          <tr><td colspan="4" class="px-4 py-8 text-center text-slate-600">Belum ada penjualan customer pada rentang ini.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
 </div>
 {{end}}

@@ -2,10 +2,18 @@ package service
 
 import (
 	"context"
+	"errors"
+	"regexp"
 	"strings"
 
 	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/repository"
+)
+
+var (
+	ErrInvalidRoleCode = errors.New("kode role harus berupa huruf kapital, angka, atau garis bawah dan diawali huruf")
+	ErrRoleInactive    = errors.New("role tidak aktif")
+	roleCodePattern    = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,49}$`)
 )
 
 // ACLService manages users, roles, and granular module permissions.
@@ -31,6 +39,47 @@ func (s *ACLService) ListRoles(ctx context.Context) ([]domain.Role, error) {
 	return s.acl.ListRoles(ctx)
 }
 
+func (s *ACLService) ListActiveRoles(ctx context.Context) ([]domain.Role, error) {
+	return s.acl.ListActiveRoles(ctx)
+}
+
+func (s *ACLService) CreateRole(ctx context.Context, role *domain.Role, actorID int64) error {
+	if err := normalizeRole(role); err != nil {
+		return err
+	}
+	role.IsActive = true
+	return s.acl.CreateRole(ctx, role, actorID)
+}
+
+func normalizeRole(role *domain.Role) error {
+	role.Code = strings.TrimSpace(role.Code)
+	role.Name = strings.TrimSpace(role.Name)
+	role.Description = strings.TrimSpace(role.Description)
+	if !roleCodePattern.MatchString(role.Code) {
+		return ErrInvalidRoleCode
+	}
+	if role.Name == "" {
+		return ErrEmptyName
+	}
+	return nil
+}
+
+func (s *ACLService) UpdateRole(ctx context.Context, role *domain.Role, actorID int64) error {
+	role.Name = strings.TrimSpace(role.Name)
+	role.Description = strings.TrimSpace(role.Description)
+	if role.ID <= 0 {
+		return repository.ErrNotFound
+	}
+	if role.Name == "" {
+		return ErrEmptyName
+	}
+	return s.acl.UpdateRole(ctx, role, actorID)
+}
+
+func (s *ACLService) SetRoleActive(ctx context.Context, id int64, active bool, actorID int64) error {
+	return s.acl.SetRoleActive(ctx, id, active, actorID)
+}
+
 func (s *ACLService) ListModules(ctx context.Context) ([]domain.Module, error) {
 	return s.acl.ListModules(ctx)
 }
@@ -42,6 +91,13 @@ func (s *ACLService) CreateUser(ctx context.Context, username, password, fullNam
 	}
 	if len(password) < 8 {
 		return 0, ErrWeakPassword
+	}
+	roleActive, err := s.acl.IsRoleActive(ctx, roleID)
+	if err != nil {
+		return 0, err
+	}
+	if !roleActive {
+		return 0, ErrRoleInactive
 	}
 	hash, err := HashPassword(password)
 	if err != nil {
@@ -57,10 +113,21 @@ func (s *ACLService) CreateUser(ctx context.Context, username, password, fullNam
 		RoleID:       roleID,
 		IsActive:     isActive,
 	}
-	return s.users.CreateUser(ctx, u, actorID)
+	id, err := s.users.CreateUser(ctx, u, actorID)
+	if errors.Is(err, repository.ErrInactiveRole) {
+		return 0, ErrRoleInactive
+	}
+	return id, err
 }
 
 func (s *ACLService) UpdateUser(ctx context.Context, userID, roleID int64, isActive bool, fullName, email, phone, bioTitle string, actorID int64) error {
+	roleActive, err := s.acl.IsRoleActive(ctx, roleID)
+	if err != nil {
+		return err
+	}
+	if !roleActive {
+		return ErrRoleInactive
+	}
 	if err := s.users.UpdateUserByAdmin(
 		ctx,
 		userID,
@@ -72,6 +139,9 @@ func (s *ACLService) UpdateUser(ctx context.Context, userID, roleID int64, isAct
 		strings.TrimSpace(bioTitle),
 		actorID,
 	); err != nil {
+		if errors.Is(err, repository.ErrInactiveRole) {
+			return ErrRoleInactive
+		}
 		return err
 	}
 	if !isActive {
@@ -99,12 +169,7 @@ func (s *ACLService) GetRolePermissions(ctx context.Context, roleID int64) ([]do
 }
 
 func (s *ACLService) SaveRolePermissions(ctx context.Context, roleID int64, perms map[string]domain.PermissionSet) error {
-	for moduleCode, ps := range perms {
-		if err := s.acl.UpsertRolePermission(ctx, roleID, moduleCode, ps); err != nil {
-			return err
-		}
-	}
-	return nil
+	return s.acl.SaveRolePermissions(ctx, roleID, perms)
 }
 
 func (s *ACLService) GetUserOverrides(ctx context.Context, userID int64) ([]domain.UserPermissionOverride, error) {

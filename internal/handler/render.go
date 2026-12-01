@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/middleware"
@@ -43,6 +44,7 @@ func NewRenderer() (*Renderer, error) {
 		"profile.html",
 		"acl_users.html",
 		"acl_roles.html",
+		"master_role.html",
 		"acl_user_override.html",
 		// Milestone 2: Master Data
 		"master_company.html",
@@ -138,12 +140,14 @@ func (r *Renderer) RenderPage(w http.ResponseWriter, req *http.Request, pageName
 
 func buildTemplatePayload(pd PageData, extra any) map[string]any {
 	m := map[string]any{
-		"Title":        pd.Title,
-		"ActiveMenu":   pd.ActiveMenu,
-		"User":         pd.User,
-		"Perms":        pd.Perms,
-		"FlashSuccess": pd.FlashSuccess,
-		"FlashError":   pd.FlashError,
+		"Title":           pd.Title,
+		"ActiveMenu":      pd.ActiveMenu,
+		"User":            pd.User,
+		"DisplayName":     displayName(pd.User),
+		"DisplayInitials": displayInitials(displayName(pd.User)),
+		"Perms":           pd.Perms,
+		"FlashSuccess":    pd.FlashSuccess,
+		"FlashError":      pd.FlashError,
 	}
 	if extraMap, ok := extra.(map[string]any); ok {
 		for k, v := range extraMap {
@@ -151,6 +155,33 @@ func buildTemplatePayload(pd PageData, extra any) map[string]any {
 		}
 	}
 	return m
+}
+
+func displayName(user *domain.User) string {
+	if user == nil {
+		return ""
+	}
+	if name := strings.TrimSpace(user.FullName); name != "" {
+		return name
+	}
+	return user.Username
+}
+
+func displayInitials(name string) string {
+	parts := strings.Fields(name)
+	if len(parts) == 0 {
+		return ""
+	}
+	initial := func(value string) string {
+		for _, character := range value {
+			return string(unicode.ToUpper(character))
+		}
+		return ""
+	}
+	if len(parts) == 1 {
+		return initial(parts[0])
+	}
+	return initial(parts[0]) + initial(parts[len(parts)-1])
 }
 
 func redirectWithMsg(w http.ResponseWriter, r *http.Request, path, kind, msg string) {
@@ -194,7 +225,7 @@ func templateFuncs(user *domain.User, perms map[string]domain.PermissionSet) tem
 		},
 		"add": func(a, b int) int { return a + b },
 		"sub": func(a, b int) int { return a - b },
-		"idr":       formatIDR,
+		"idr": formatIDR,
 	}
 }
 

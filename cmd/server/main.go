@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -74,6 +75,9 @@ func main() {
 		log.Fatalf("static fs: %v", err)
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
+	mux.HandleFunc("GET /uploads/company/{filename}", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, filepath.Join("uploads", "company", filepath.Base(r.PathValue("filename"))))
+	})
 
 	// Public auth routes
 	mux.HandleFunc("GET /login", authH.ShowLogin)
@@ -100,8 +104,12 @@ func main() {
 	mux.Handle("POST /acl/users", superOnly(aclH.CreateUser))
 	mux.Handle("POST /acl/users/{id}/update", superOnly(aclH.UpdateUser))
 	mux.Handle("POST /acl/users/{id}/reset-password", superOnly(aclH.ResetPassword))
-	mux.Handle("GET /acl/roles", superOnly(aclH.RolePermissions))
-	mux.Handle("POST /acl/roles", superOnly(aclH.SaveRolePermissions))
+	mux.Handle("GET /admin/roles", requirePerm("master_role", "read", aclH.ListRolesManagement))
+	mux.Handle("POST /admin/roles", requirePerm("master_role", "create", aclH.CreateRole))
+	mux.Handle("POST /admin/roles/{id}/update", requirePerm("master_role", "update", aclH.UpdateRole))
+	mux.Handle("POST /admin/roles/{id}/{action}", requirePerm("master_role", "cancel", aclH.SetRoleActive))
+	mux.Handle("GET /acl/roles", requirePerm("master_role", "read", aclH.RolePermissions))
+	mux.Handle("POST /acl/roles", requirePerm("master_role", "update", aclH.SaveRolePermissions))
 	mux.Handle("GET /acl/users/{id}/overrides", superOnly(aclH.UserOverrides))
 	mux.Handle("POST /acl/users/{id}/overrides", superOnly(aclH.SaveUserOverrides))
 

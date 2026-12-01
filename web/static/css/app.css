@@ -241,11 +241,9 @@ table.table-bordered td {
 }
 
 .searchable-combobox-list {
-  position: absolute;
-  top: calc(100% + 0.25rem);
-  z-index: 60;
+  position: fixed;
+  z-index: 1000;
   max-height: 18rem;
-  width: 100%;
   overflow-y: auto;
   border: 1px solid #cbd5e1;
   border-radius: 0.75rem;

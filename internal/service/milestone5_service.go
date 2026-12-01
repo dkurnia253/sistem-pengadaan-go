@@ -12,7 +12,17 @@ import (
 	"sistem-pengadaan-go/internal/repository"
 )
 
-var ErrInvoiceDateNotToday = errors.New("tanggal invoice harus hari ini (WIB)")
+var (
+	ErrInvoiceDateNotToday   = errors.New("tanggal invoice harus hari ini (WIB)")
+	ErrInvalidDashboardRange = errors.New("tanggal awal tidak boleh melewati tanggal akhir")
+)
+
+func ValidateDashboardRange(filter domain.DashboardFilter) error {
+	if filter.StartDate != nil && filter.EndDate != nil && filter.StartDate.After(*filter.EndDate) {
+		return ErrInvalidDashboardRange
+	}
+	return nil
+}
 
 type Milestone5Service struct {
 	repo *repository.Milestone5Repository
@@ -43,8 +53,11 @@ func (s *Milestone5Service) ListInvoices(ctx context.Context) ([]domain.Invoice,
 func (s *Milestone5Service) GetInvoice(ctx context.Context, id int64) (*domain.Invoice, error) {
 	return s.repo.GetInvoice(ctx, id)
 }
-func (s *Milestone5Service) GetDashboard(ctx context.Context) (*domain.DashboardData, error) {
-	d, err := s.repo.GetDashboard(ctx)
+func (s *Milestone5Service) GetDashboard(ctx context.Context, filter domain.DashboardFilter) (*domain.DashboardData, error) {
+	if err := ValidateDashboardRange(filter); err != nil {
+		return nil, err
+	}
+	d, err := s.repo.GetDashboard(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -171,10 +184,14 @@ func ApplyDashboardProfit(d *domain.DashboardData, netInvoiceAmount float64) {
 	d.GrossProfit = d.IssuedAmount - d.ApprovedPOAmount
 	d.NetInvoiceAmount = netInvoiceAmount
 	d.NetProfit = netInvoiceAmount - d.ApprovedPOAmount
+	d.TotalProfit = d.SettledAmount - d.SettledPOCost
 	if d.IssuedAmount > 0 {
 		d.GrossMargin = d.GrossProfit / d.IssuedAmount * 100
 	}
 	if netInvoiceAmount > 0 {
 		d.NetMargin = d.NetProfit / netInvoiceAmount * 100
+	}
+	if d.SettledAmount > 0 {
+		d.TotalMarginPercent = d.TotalProfit / d.SettledAmount * 100
 	}
 }

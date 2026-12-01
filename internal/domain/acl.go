@@ -17,6 +17,7 @@ const (
 	ModMasterVendor       = "master_vendor"
 	ModMasterCompany      = "master_company"
 	ModMasterUser         = "master_user"
+	ModMasterRole         = "master_role"
 )
 
 // Granular ACL actions.
