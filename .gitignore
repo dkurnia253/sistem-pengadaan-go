@@ -21,3 +21,9 @@ tmp/
 .idea/
 .DS_Store
 Thumbs.db
+
+# AI Tools
+GEMINI.MD
+PRD.MD
+DESIGN.MD
+.agents/
