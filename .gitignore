@@ -23,7 +23,7 @@ tmp/
 Thumbs.db
 
 # AI Tools
-GEMINI.MD
-PRD.MD
-DESIGN.MD
+GEMINI.md
+PRD.md
+DESIGN.md
 .agents/
