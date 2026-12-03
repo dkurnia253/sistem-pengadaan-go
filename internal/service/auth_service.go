@@ -46,6 +46,9 @@ func (s *AuthService) Login(
 ) (string, *domain.User, error) {
 	username = strings.TrimSpace(username)
 	if username == "" || password == "" {
+		if err := s.users.RecordLoginFailure(ctx, username); err != nil {
+			return "", nil, fmt.Errorf("record failed login: %w", err)
+		}
 		return "", nil, ErrInvalidCredentials
 	}
 
@@ -53,16 +56,25 @@ func (s *AuthService) Login(
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
 			compareDummyPassword(password)
+			if auditErr := s.users.RecordLoginFailure(ctx, username); auditErr != nil {
+				return "", nil, fmt.Errorf("record failed login: %w", auditErr)
+			}
 			return "", nil, ErrInvalidCredentials
 		}
 		return "", nil, err
 	}
 	if !user.IsActive {
 		compareDummyPassword(password)
+		if err := s.users.RecordLoginFailure(ctx, username); err != nil {
+			return "", nil, fmt.Errorf("record failed login: %w", err)
+		}
 		return "", nil, ErrInvalidCredentials
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+		if auditErr := s.users.RecordLoginFailure(ctx, username); auditErr != nil {
+			return "", nil, fmt.Errorf("record failed login: %w", auditErr)
+		}
 		return "", nil, ErrInvalidCredentials
 	}
 

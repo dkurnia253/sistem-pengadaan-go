@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"sistem-pengadaan-go/internal/audit"
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
 )
@@ -417,9 +418,50 @@ func (r *MasterRepository) UpsertProductPrice(ctx context.Context, pp *domain.Pr
 		  updated_at=NOW(), updated_by=$5
 		RETURNING id, created_at, updated_at
 	`
-	return r.pool.QueryRow(ctx, q,
-		pp.ProductID, pp.BuyPrice, pp.MarginPercent, pp.SellPrice, actorID,
-	).Scan(&pp.ID, &pp.CreatedAt, &pp.UpdatedAt)
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var lockedProductID int64
+		if err := tx.QueryRow(ctx, `SELECT id FROM cdt.products WHERE id=$1 FOR UPDATE`, pp.ProductID).Scan(&lockedProductID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("lock product before price update: %w", err)
+		}
+		var before map[string]string
+		var buyPrice, marginPercent, sellPrice string
+		err := tx.QueryRow(ctx, `
+			SELECT buy_price::text,margin_percent::text,sell_price::text
+			FROM cdt.product_prices WHERE product_id=$1 FOR UPDATE`, pp.ProductID).
+			Scan(&buyPrice, &marginPercent, &sellPrice)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("load previous product price: %w", err)
+		}
+		created := errors.Is(err, pgx.ErrNoRows)
+		if !created {
+			before = map[string]string{
+				"buy_price": buyPrice, "margin_percent": marginPercent, "sell_price": sellPrice,
+			}
+		}
+		if err := tx.QueryRow(ctx, q,
+			pp.ProductID, pp.BuyPrice, pp.MarginPercent, pp.SellPrice, actorID,
+		).Scan(&pp.ID, &pp.CreatedAt, &pp.UpdatedAt); err != nil {
+			return err
+		}
+		action := "master_price.updated"
+		var beforeData any = before
+		if created {
+			action = "master_price.created"
+			beforeData = nil
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: action, EntityType: "product_price", EntityID: pp.ProductID,
+			Before: beforeData,
+			After: map[string]string{
+				"buy_price":      pp.BuyPrice.StringFixed(2),
+				"margin_percent": pp.MarginPercent.StringFixed(2),
+				"sell_price":     pp.SellPrice.StringFixed(2),
+			},
+		})
+	})
 }
 
 func (r *MasterRepository) GetProductPriceByProductID(ctx context.Context, productID int64) (*domain.ProductPrice, error) {
@@ -471,13 +513,34 @@ func (r *MasterRepository) ListProductPrices(ctx context.Context) ([]domain.Prod
 }
 
 // DeleteProductPrice removes a price entry by product_id.
-func (r *MasterRepository) DeleteProductPrice(ctx context.Context, productID int64) error {
-	ct, err := r.pool.Exec(ctx, `DELETE FROM cdt.product_prices WHERE product_id=$1`, productID)
-	if err != nil {
-		return fmt.Errorf("delete product price: %w", err)
-	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+func (r *MasterRepository) DeleteProductPrice(ctx context.Context, productID, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var lockedProductID int64
+		if err := tx.QueryRow(ctx, `SELECT id FROM cdt.products WHERE id=$1 FOR UPDATE`, productID).Scan(&lockedProductID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("lock product before price delete: %w", err)
+		}
+		var before map[string]string
+		var buyPrice, marginPercent, sellPrice string
+		err := tx.QueryRow(ctx, `
+			SELECT buy_price::text,margin_percent::text,sell_price::text
+			FROM cdt.product_prices WHERE product_id=$1 FOR UPDATE`, productID).
+			Scan(&buyPrice, &marginPercent, &sellPrice)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load product price before delete: %w", err)
+		}
+		before = map[string]string{"buy_price": buyPrice, "margin_percent": marginPercent, "sell_price": sellPrice}
+		if _, err := tx.Exec(ctx, `DELETE FROM cdt.product_prices WHERE product_id=$1`, productID); err != nil {
+			return fmt.Errorf("delete product price: %w", err)
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "master_price.deleted", EntityType: "product_price", EntityID: productID,
+			Before: before,
+		})
+	})
 }

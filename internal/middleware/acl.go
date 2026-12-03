@@ -18,6 +18,22 @@ func RequireSuperadmin(next http.Handler) http.Handler {
 	})
 }
 
+// RequireAuditAccess restricts audit history to SUPERADMIN and DIREKTUR.
+func RequireAuditAccess(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user := CurrentUser(r.Context())
+		if user == nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if user.RoleCode != domain.RoleSuperadmin && user.RoleCode != domain.RoleDirektur {
+			http.Error(w, "403 Forbidden: hanya SUPERADMIN dan DIREKTUR yang diizinkan", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // RequirePermission enforces module + action ACL checks on backend routes.
 func RequirePermission(moduleCode, action string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

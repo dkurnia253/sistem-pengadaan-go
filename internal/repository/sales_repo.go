@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"sistem-pengadaan-go/internal/audit"
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/financial"
@@ -210,7 +211,7 @@ func (r *SalesRepository) CreateSalesOrder(ctx context.Context, s *domain.SalesO
 	})
 }
 
-func (r *SalesRepository) UpdateSalesOrder(ctx context.Context, s *domain.SalesOrder, actorID int64) error {
+func (r *SalesRepository) UpdateSalesOrder(ctx context.Context, s *domain.SalesOrder, actorID int64, validateDelivery StatusTransitionValidator) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var status, delivery string
 		err := tx.QueryRow(ctx, `SELECT status,delivery_status FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, s.ID).Scan(&status, &delivery)
@@ -278,14 +279,14 @@ func (r *SalesRepository) UpdateSalesOrder(ctx context.Context, s *domain.SalesO
 				return err
 			}
 		}
-		if err := recalculateSalesDelivery(ctx, tx, s.ID); err != nil {
+		if err := recalculateSalesDelivery(ctx, tx, s.ID, actorID, validateDelivery); err != nil {
 			return err
 		}
 		return nil
 	})
 }
 
-func (r *SalesRepository) CancelSalesOrder(ctx context.Context, id int64, reason string, actorID int64) error {
+func (r *SalesRepository) CancelSalesOrder(ctx context.Context, id int64, reason string, actorID int64, validateStatus StatusTransitionValidator) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var status, deliveryStatus string
 		err := tx.QueryRow(ctx, `SELECT status,delivery_status FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, id).
@@ -296,7 +297,13 @@ func (r *SalesRepository) CancelSalesOrder(ctx context.Context, id int64, reason
 		if err != nil {
 			return err
 		}
-		if status != "Active" || deliveryStatus != "Open" {
+		if err := validateStatusTransition(validateStatus, status, "Cancelled"); err != nil {
+			return err
+		}
+		if status == "Cancelled" {
+			return nil
+		}
+		if deliveryStatus != "Open" {
 			return fmt.Errorf("SO hanya dapat dibatalkan sebelum pengiriman dimulai")
 		}
 		var hasInvoice bool
@@ -330,11 +337,25 @@ func (r *SalesRepository) CancelSalesOrder(ctx context.Context, id int64, reason
 			UPDATE cdt.sales_orders
 			SET status='Cancelled',cancel_reason=$1,updated_at=NOW(),updated_by=$2
 			WHERE id=$3`, reason, actorID, id)
-		return err
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "so.cancelled", EntityType: "sales_order",
+			EntityID: id, Reason: reason,
+			Before: map[string]any{"status": status, "delivery_status": deliveryStatus},
+			After:  map[string]any{"status": "Cancelled", "delivery_status": deliveryStatus},
+		})
 	})
 }
 
-func recalculateSalesDelivery(ctx context.Context, tx pgx.Tx, soID int64) error {
+func recalculateSalesDelivery(ctx context.Context, tx pgx.Tx, soID, actorID int64, validateDelivery StatusTransitionValidator) error {
+	var current string
+	if err := tx.QueryRow(ctx, `
+		SELECT delivery_status FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, soID).Scan(&current); err != nil {
+		return fmt.Errorf("load Sales Order delivery status: %w", err)
+	}
+
 	var qtyCount, completeCount, receivedCount int
 	err := tx.QueryRow(ctx, `
 		SELECT COUNT(*),
@@ -352,8 +373,22 @@ func recalculateSalesDelivery(ctx context.Context, tx pgx.Tx, soID int64) error 
 			status = "Partial Delivered"
 		}
 	}
+	if err := validateStatusTransition(validateDelivery, current, status); err != nil {
+		return err
+	}
+	if current == status {
+		return nil
+	}
 	_, err = tx.Exec(ctx, `UPDATE cdt.sales_orders SET delivery_status=$1,updated_at=NOW() WHERE id=$2`, status, soID)
-	return err
+	if err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Entry{
+		UserID: actorID, Action: "so.delivery_status_changed", EntityType: "sales_order",
+		EntityID: soID,
+		Before:   map[string]string{"delivery_status": current},
+		After:    map[string]string{"delivery_status": status},
+	})
 }
 
 func (r *SalesRepository) ListActiveSalesOrdersForDelivery(ctx context.Context) ([]domain.SalesOrder, error) {
@@ -586,7 +621,10 @@ func (r *SalesRepository) CreateDeliveryNote(ctx context.Context, soID int64, de
 				return err
 			}
 		}
-		return nil
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "dn.created", EntityType: "delivery_note", EntityID: dn.ID,
+			After: map[string]any{"status": dn.Status, "so_id": soID, "item_count": len(pendingItems)},
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -595,7 +633,7 @@ func (r *SalesRepository) CreateDeliveryNote(ctx context.Context, soID int64, de
 	return dn, nil
 }
 
-func (r *SalesRepository) ConfirmDelivered(ctx context.Context, id int64, actorID int64) error {
+func (r *SalesRepository) ConfirmDelivered(ctx context.Context, id int64, actorID int64, validateDN, validateSODelivery StatusTransitionValidator) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var status string
 		var soID int64
@@ -606,8 +644,11 @@ func (r *SalesRepository) ConfirmDelivered(ctx context.Context, id int64, actorI
 		if err != nil {
 			return err
 		}
-		if status != "On Delivery" {
-			return fmt.Errorf("Delivery Note tidak berstatus On Delivery")
+		if err := validateStatusTransition(validateDN, status, "Delivered"); err != nil {
+			return err
+		}
+		if status == "Delivered" {
+			return nil
 		}
 		if err := tx.QueryRow(ctx, `SELECT id FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, soID).Scan(&soID); err != nil {
 			return fmt.Errorf("lock Sales Order for delivery confirmation: %w", err)
@@ -673,11 +714,18 @@ func (r *SalesRepository) ConfirmDelivered(ctx context.Context, id int64, actorI
 		if _, err := tx.Exec(ctx, `UPDATE cdt.delivery_notes SET status='Delivered',delivered_at=NOW(),updated_at=NOW(),updated_by=$1 WHERE id=$2`, actorID, id); err != nil {
 			return err
 		}
-		return recalculateSalesDelivery(ctx, tx, soID)
+		if err := audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "dn.delivered", EntityType: "delivery_note", EntityID: id,
+			Before: map[string]string{"status": status},
+			After:  map[string]string{"status": "Delivered"},
+		}); err != nil {
+			return err
+		}
+		return recalculateSalesDelivery(ctx, tx, soID, actorID, validateSODelivery)
 	})
 }
 
-func (r *SalesRepository) CancelDelivered(ctx context.Context, id int64, reason string, actorID int64) error {
+func (r *SalesRepository) CancelDelivered(ctx context.Context, id int64, reason string, actorID int64, validateDN, validateSODelivery StatusTransitionValidator) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var status string
 		var soID int64
@@ -688,8 +736,11 @@ func (r *SalesRepository) CancelDelivered(ctx context.Context, id int64, reason 
 		if err != nil {
 			return err
 		}
-		if status != "Delivered" {
-			return fmt.Errorf("hanya Delivery Note Delivered yang dapat dibatalkan")
+		if err := validateStatusTransition(validateDN, status, "Cancelled"); err != nil {
+			return err
+		}
+		if status == "Cancelled" {
+			return nil
 		}
 		if err := tx.QueryRow(ctx, `SELECT id FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, soID).Scan(&soID); err != nil {
 			return fmt.Errorf("lock Sales Order for delivery cancellation: %w", err)
@@ -761,6 +812,13 @@ func (r *SalesRepository) CancelDelivered(ctx context.Context, id int64, reason 
 		if _, err := tx.Exec(ctx, `UPDATE cdt.delivery_notes SET status='Cancelled',cancel_reason=$1,updated_at=NOW(),updated_by=$2 WHERE id=$3`, reason, actorID, id); err != nil {
 			return err
 		}
-		return recalculateSalesDelivery(ctx, tx, soID)
+		if err := audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "dn.cancelled", EntityType: "delivery_note", EntityID: id, Reason: reason,
+			Before: map[string]string{"status": status},
+			After:  map[string]string{"status": "Cancelled"},
+		}); err != nil {
+			return err
+		}
+		return recalculateSalesDelivery(ctx, tx, soID, actorID, validateSODelivery)
 	})
 }

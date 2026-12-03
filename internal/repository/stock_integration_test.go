@@ -27,7 +27,7 @@ func TestConcurrentDeliveryAndReceiveNoteCancellation(t *testing.T) {
 
 	rn, err := purchasingRepo.CreateReceiveNote(ctx, fixture.poID, "test", "", []domain.ReceiveNoteItem{
 		{POItemID: fixture.poItemID, GoodQty: 1},
-	}, 0)
+	}, 0, allowStockIntegrationTransition)
 	if err != nil {
 		t.Fatalf("create fixture Receive Note: %v", err)
 	}
@@ -81,19 +81,27 @@ func TestConcurrentDeliveryAndReceiveNoteCancellation(t *testing.T) {
 		t.Fatalf("stock after concurrent DNs = good:%d reserved:%d, want good:1 reserved:1", good, reserved)
 	}
 
-	if err := salesRepo.ConfirmDelivered(ctx, deliveredNote.ID, 0); err != nil {
+	if err := salesRepo.ConfirmDelivered(ctx, deliveredNote.ID, 0,
+		allowStockIntegrationTransition, allowStockIntegrationTransition); err != nil {
 		t.Fatalf("confirm delivery: %v", err)
 	}
-	if err := purchasingRepo.CancelReceiveNote(ctx, fixture.rnID, "test cancellation", 0); err == nil ||
+	if err := purchasingRepo.CancelReceiveNote(ctx, fixture.rnID, "test cancellation", 0,
+		allowStockIntegrationTransition, allowStockIntegrationTransition); err == nil ||
 		!strings.Contains(err.Error(), "stok tidak cukup untuk membatalkan RN") {
 		t.Fatalf("expected RN cancellation to be blocked while stock is delivered, got %v", err)
 	}
 
-	if err := salesRepo.CancelDelivered(ctx, deliveredNote.ID, "test cancellation", 0); err != nil {
+	if err := salesRepo.CancelDelivered(ctx, deliveredNote.ID, "test cancellation", 0,
+		allowStockIntegrationTransition, allowStockIntegrationTransition); err != nil {
 		t.Fatalf("cancel delivered DN: %v", err)
 	}
-	if err := purchasingRepo.CancelReceiveNote(ctx, fixture.rnID, "test cancellation", 0); err != nil {
+	if err := purchasingRepo.CancelReceiveNote(ctx, fixture.rnID, "test cancellation", 0,
+		allowStockIntegrationTransition, allowStockIntegrationTransition); err != nil {
 		t.Fatalf("cancel RN after stock restoration: %v", err)
+	}
+	if err := purchasingRepo.CancelReceiveNote(ctx, fixture.rnID, "duplicate cancellation", 0,
+		allowStockIntegrationTransition, allowStockIntegrationTransition); err != nil {
+		t.Fatalf("repeated RN cancellation should be a no-op: %v", err)
 	}
 
 	if err := pool.QueryRow(ctx, `
@@ -103,6 +111,10 @@ func TestConcurrentDeliveryAndReceiveNoteCancellation(t *testing.T) {
 	if good != 0 || reserved != 0 {
 		t.Fatalf("final stock = good:%d reserved:%d, want both zero", good, reserved)
 	}
+}
+
+func allowStockIntegrationTransition(_, _ string) error {
+	return nil
 }
 
 type stockIntegrationFixture struct {

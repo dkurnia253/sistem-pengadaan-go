@@ -238,14 +238,14 @@ func (s *PurchasingService) UpdatePurchaseOrder(ctx context.Context, po *domain.
 }
 
 func (s *PurchasingService) ApprovePurchaseOrder(ctx context.Context, id int64, actorID int64) error {
-	return s.repo.SetPurchaseOrderStatus(ctx, id, "Approved", "", actorID)
+	return s.repo.SetPurchaseOrderStatus(ctx, id, "Approved", "", actorID, transitionValidator(PurchaseApprovalStatus))
 }
 func (s *PurchasingService) RejectPurchaseOrder(ctx context.Context, id int64, reason string, actorID int64) error {
 	reason, err := ValidatePurchaseOrderRejectionReason(reason)
 	if err != nil {
 		return err
 	}
-	return s.repo.SetPurchaseOrderStatus(ctx, id, "Rejected", reason, actorID)
+	return s.repo.SetPurchaseOrderStatus(ctx, id, "Rejected", reason, actorID, transitionValidator(PurchaseApprovalStatus))
 }
 func (s *PurchasingService) CreateReceiveNote(ctx context.Context, poID int64, suratJalan, notes string, items []domain.ReceiveNoteItem, actorID int64) (*domain.ReceiveNote, error) {
 	suratJalan = strings.TrimSpace(suratJalan)
@@ -259,12 +259,14 @@ func (s *PurchasingService) CreateReceiveNote(ctx context.Context, poID int64, s
 	for i := range items {
 		items[i].Notes = strings.TrimSpace(items[i].Notes)
 	}
-	return s.repo.CreateReceiveNote(ctx, poID, suratJalan, notes, items, actorID)
+	return s.repo.CreateReceiveNote(ctx, poID, suratJalan, notes, items, actorID,
+		transitionValidator(PurchaseReceiptStatus))
 }
 func (s *PurchasingService) CancelReceiveNote(ctx context.Context, id int64, reason string, actorID int64) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return ErrCancelReason
 	}
-	return s.repo.CancelReceiveNote(ctx, id, reason, actorID)
+	return s.repo.CancelReceiveNote(ctx, id, reason, actorID,
+		transitionValidator(ReceiveNoteStatus), transitionValidator(PurchaseReceiptStatus))
 }

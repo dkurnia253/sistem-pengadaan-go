@@ -161,8 +161,8 @@ func validTaxRate(rate decimal.Decimal) bool {
 func (s *Milestone5Service) SetTaxActive(ctx context.Context, id int64, active bool, actorID int64) error {
 	return s.repo.SetTaxActive(ctx, id, active, actorID)
 }
-func (s *Milestone5Service) DeleteTax(ctx context.Context, id int64) error {
-	return s.repo.DeleteTax(ctx, id)
+func (s *Milestone5Service) DeleteTax(ctx context.Context, id, actorID int64) error {
+	return s.repo.DeleteTax(ctx, id, actorID)
 }
 
 func (s *Milestone5Service) CreateInvoice(ctx context.Context, soID int64, date time.Time, taxType, notes string, actorID int64) (*domain.Invoice, error) {
@@ -207,7 +207,7 @@ func (s *Milestone5Service) CreateInvoice(ctx context.Context, soID int64, date 
 }
 
 func (s *Milestone5Service) UpdatePaymentStatus(ctx context.Context, id int64, status string, actorID int64) error {
-	return s.repo.UpdatePaymentStatus(ctx, id, status, actorID)
+	return s.repo.UpdatePaymentStatus(ctx, id, status, actorID, transitionValidator(InvoicePaymentStatus))
 }
 
 func AggregateDashboard(contractAmount, issuedAmount, settledAmount decimal.Decimal, pendingCount, settledCount int, pendingAmount decimal.Decimal) *domain.DashboardData {

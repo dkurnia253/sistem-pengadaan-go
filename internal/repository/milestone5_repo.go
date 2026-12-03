@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
+	"sistem-pengadaan-go/internal/audit"
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/financial"
@@ -61,21 +62,31 @@ func (r *Milestone5Repository) GetActiveTax(ctx context.Context) (*domain.TaxSet
 func (r *Milestone5Repository) CreateTax(ctx context.Context, t *domain.TaxSetting, actorID int64) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		if t.IsActive {
-			if _, err := tx.Exec(ctx, `UPDATE cdt.tax_settings SET is_active=FALSE,updated_at=NOW(),updated_by=$1 WHERE is_active=TRUE`, actorID); err != nil {
+			if err := deactivateActiveTaxes(ctx, tx, actorID, 0); err != nil {
 				return err
 			}
 		}
-		return tx.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `
 			INSERT INTO cdt.tax_settings (ppn_rate,pph22_rate,effective_date,description,is_active,created_by,updated_by)
 			VALUES ($1,$2,$3,$4,$5,$6,$6) RETURNING id,created_at,updated_at`,
-			t.PPNRate, t.PPh22Rate, t.EffectiveDate, t.Description, t.IsActive, actorID).Scan(&t.ID, &t.CreatedAt, &t.UpdatedAt)
+			t.PPNRate, t.PPh22Rate, t.EffectiveDate, t.Description, t.IsActive, actorID).Scan(&t.ID, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			return fmt.Errorf("create tax setting: %w", err)
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "master_tax.created", EntityType: "tax_setting", EntityID: t.ID,
+			After: taxAuditData(t),
+		})
 	})
 }
 
 func (r *Milestone5Repository) UpdateTax(ctx context.Context, t *domain.TaxSetting, actorID int64) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		before, err := getTaxSettingForUpdate(ctx, tx, t.ID)
+		if err != nil {
+			return err
+		}
 		if t.IsActive {
-			if _, err := tx.Exec(ctx, `UPDATE cdt.tax_settings SET is_active=FALSE,updated_at=NOW(),updated_by=$1 WHERE is_active=TRUE AND id<>$2`, actorID, t.ID); err != nil {
+			if err := deactivateActiveTaxes(ctx, tx, actorID, t.ID); err != nil {
 				return err
 			}
 		}
@@ -89,14 +100,21 @@ func (r *Milestone5Repository) UpdateTax(ctx context.Context, t *domain.TaxSetti
 		if ct.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return nil
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "master_tax.updated", EntityType: "tax_setting", EntityID: t.ID,
+			Before: taxAuditData(before), After: taxAuditData(t),
+		})
 	})
 }
 
 func (r *Milestone5Repository) SetTaxActive(ctx context.Context, id int64, active bool, actorID int64) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		before, err := getTaxSettingForUpdate(ctx, tx, id)
+		if err != nil {
+			return err
+		}
 		if active {
-			if _, err := tx.Exec(ctx, `UPDATE cdt.tax_settings SET is_active=FALSE,updated_at=NOW(),updated_by=$1 WHERE is_active=TRUE`, actorID); err != nil {
+			if err := deactivateActiveTaxes(ctx, tx, actorID, id); err != nil {
 				return err
 			}
 		}
@@ -107,19 +125,96 @@ func (r *Milestone5Repository) SetTaxActive(ctx context.Context, id int64, activ
 		if ct.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return nil
+		after := *before
+		after.IsActive = active
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "master_tax.status_changed", EntityType: "tax_setting", EntityID: id,
+			Before: taxAuditData(before), After: taxAuditData(&after),
+		})
 	})
 }
 
-func (r *Milestone5Repository) DeleteTax(ctx context.Context, id int64) error {
-	ct, err := r.pool.Exec(ctx, `DELETE FROM cdt.tax_settings WHERE id=$1 AND is_active=FALSE`, id)
-	if err != nil {
-		return fmt.Errorf("delete tax setting: %w", err)
+func (r *Milestone5Repository) DeleteTax(ctx context.Context, id, actorID int64) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		before, err := getTaxSettingForUpdate(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if before.IsActive {
+			return fmt.Errorf("konfigurasi pajak aktif tidak dapat dihapus")
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM cdt.tax_settings WHERE id=$1`, id); err != nil {
+			return fmt.Errorf("delete tax setting: %w", err)
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "master_tax.deleted", EntityType: "tax_setting", EntityID: id,
+			Before: taxAuditData(before),
+		})
+	})
+}
+
+func getTaxSettingForUpdate(ctx context.Context, tx pgx.Tx, id int64) (*domain.TaxSetting, error) {
+	t := &domain.TaxSetting{}
+	err := tx.QueryRow(ctx, `
+		SELECT id,ppn_rate,pph22_rate,effective_date,description,is_active,created_at,updated_at
+		FROM cdt.tax_settings WHERE id=$1 FOR UPDATE`, id).
+		Scan(&t.ID, &t.PPNRate, &t.PPh22Rate, &t.EffectiveDate, &t.Description, &t.IsActive, &t.CreatedAt, &t.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
 	}
-	if ct.RowsAffected() == 0 {
-		return fmt.Errorf("konfigurasi pajak aktif tidak dapat dihapus")
+	if err != nil {
+		return nil, fmt.Errorf("load tax setting: %w", err)
+	}
+	return t, nil
+}
+
+func deactivateActiveTaxes(ctx context.Context, tx pgx.Tx, actorID, exceptID int64) error {
+	rows, err := tx.Query(ctx, `
+		SELECT id,ppn_rate,pph22_rate,effective_date,description,is_active,created_at,updated_at
+		FROM cdt.tax_settings
+		WHERE is_active=TRUE AND ($1=0 OR id<>$1)
+		ORDER BY id FOR UPDATE`, exceptID)
+	if err != nil {
+		return fmt.Errorf("load active tax settings: %w", err)
+	}
+	var active []*domain.TaxSetting
+	for rows.Next() {
+		t := &domain.TaxSetting{}
+		if err := rows.Scan(&t.ID, &t.PPNRate, &t.PPh22Rate, &t.EffectiveDate, &t.Description, &t.IsActive, &t.CreatedAt, &t.UpdatedAt); err != nil {
+			rows.Close()
+			return fmt.Errorf("scan active tax setting: %w", err)
+		}
+		active = append(active, t)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return fmt.Errorf("iterate active tax settings: %w", err)
+	}
+	rows.Close()
+	for _, before := range active {
+		if _, err := tx.Exec(ctx, `
+			UPDATE cdt.tax_settings SET is_active=FALSE,updated_at=NOW(),updated_by=$1 WHERE id=$2`,
+			actorID, before.ID); err != nil {
+			return fmt.Errorf("deactivate tax setting: %w", err)
+		}
+		after := *before
+		after.IsActive = false
+		if err := audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "master_tax.status_changed", EntityType: "tax_setting", EntityID: before.ID,
+			Before: taxAuditData(before), After: taxAuditData(&after),
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func taxAuditData(t *domain.TaxSetting) map[string]any {
+	return map[string]any{
+		"ppn_rate": t.PPNRate.StringFixed(2), "pph22_rate": t.PPh22Rate.StringFixed(2),
+		"effective_date": t.EffectiveDate.Format("2006-01-02"),
+		"description":    t.Description, "is_active": t.IsActive,
+	}
 }
 
 func (r *Milestone5Repository) ListEligibleInvoices(ctx context.Context) ([]domain.InvoiceOption, error) {
@@ -370,17 +465,42 @@ func (r *Milestone5Repository) CreateInvoice(ctx context.Context, soID int64, da
 	return inv, nil
 }
 
-func (r *Milestone5Repository) UpdatePaymentStatus(ctx context.Context, id int64, status string, actorID int64) error {
-	if status != "Menunggu SP2D" && status != "Cair Lunas" {
-		return fmt.Errorf("status pembayaran tidak valid")
-	}
-	var err error
-	if status == "Cair Lunas" {
-		_, err = r.pool.Exec(ctx, `UPDATE cdt.sales_invoices SET payment_status=$1,paid_at=NOW(),updated_at=NOW(),updated_by=$2 WHERE id=$3`, status, actorID, id)
-	} else {
-		_, err = r.pool.Exec(ctx, `UPDATE cdt.sales_invoices SET payment_status=$1,paid_at=NULL,updated_at=NOW(),updated_by=$2 WHERE id=$3`, status, actorID, id)
-	}
-	return err
+func (r *Milestone5Repository) UpdatePaymentStatus(ctx context.Context, id int64, status string, actorID int64, validateTransition StatusTransitionValidator) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var current string
+		err := tx.QueryRow(ctx, `
+			SELECT payment_status FROM cdt.sales_invoices WHERE id=$1 FOR UPDATE`, id).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("load invoice payment status: %w", err)
+		}
+		if err := validateStatusTransition(validateTransition, current, status); err != nil {
+			return err
+		}
+		if current == status {
+			return nil
+		}
+		before := map[string]string{"payment_status": current}
+		if status == "Cair Lunas" {
+			_, err = tx.Exec(ctx, `
+				UPDATE cdt.sales_invoices SET payment_status=$1,paid_at=NOW(),updated_at=NOW(),updated_by=$2 WHERE id=$3`,
+				status, actorID, id)
+		} else {
+			_, err = tx.Exec(ctx, `
+				UPDATE cdt.sales_invoices SET payment_status=$1,paid_at=NULL,updated_at=NOW(),updated_by=$2 WHERE id=$3`,
+				status, actorID, id)
+		}
+		if err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "invoice.payment_status_changed", EntityType: "sales_invoice", EntityID: id,
+			Before: before,
+			After:  map[string]string{"payment_status": status},
+		})
+	})
 }
 
 func (r *Milestone5Repository) GetDashboard(ctx context.Context, filter domain.DashboardFilter) (*domain.DashboardData, error) {

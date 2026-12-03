@@ -212,6 +212,7 @@ func (h *ACLHandler) RolePermissions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ACLHandler) SaveRolePermissions(w http.ResponseWriter, r *http.Request) {
+	actor := middleware.CurrentUser(r.Context())
 	if err := r.ParseForm(); err != nil {
 		redirectWithMsg(w, r, "/acl/roles", "error", "Form tidak valid")
 		return
@@ -239,7 +240,7 @@ func (h *ACLHandler) SaveRolePermissions(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	if err := h.acl.SaveRolePermissions(r.Context(), roleID, permMap); err != nil {
+	if err := h.acl.SaveRolePermissions(r.Context(), roleID, permMap, actor.ID); err != nil {
 		redirectWithMsg(w, r, fmt.Sprintf("/acl/roles?role_id=%d", roleID), "error", "Gagal menyimpan permissions")
 		return
 	}
@@ -270,6 +271,7 @@ func (h *ACLHandler) UserOverrides(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ACLHandler) SaveUserOverrides(w http.ResponseWriter, r *http.Request) {
+	actor := middleware.CurrentUser(r.Context())
 	userID, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || userID <= 0 {
 		redirectWithMsg(w, r, "/acl/users", "error", "User ID tidak valid")
@@ -299,7 +301,7 @@ func (h *ACLHandler) SaveUserOverrides(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	if err := h.acl.SaveUserOverrides(r.Context(), userID, overrides); err != nil {
+	if err := h.acl.SaveUserOverrides(r.Context(), userID, overrides, actor.ID); err != nil {
 		redirectWithMsg(w, r, fmt.Sprintf("/acl/users/%d/overrides", userID), "error", "Gagal menyimpan override")
 		return
 	}

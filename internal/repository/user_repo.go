@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"sistem-pengadaan-go/internal/audit"
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
 )
@@ -110,9 +111,15 @@ func (r *UserRepository) CreateUser(ctx context.Context, u *domain.User, actorID
 		if err := requireActiveRole(ctx, tx, u.RoleID); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, q,
+		if err := tx.QueryRow(ctx, q,
 			u.Username, u.PasswordHash, u.FullName, u.Email, u.Phone, u.BioTitle, u.RoleID, u.IsActive, actorID,
-		).Scan(&id)
+		).Scan(&id); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "user.created", EntityType: "user", EntityID: id,
+			After: userAuditSnapshot(u.Username, u.FullName, u.Email, u.Phone, u.BioTitle, u.RoleID, u.IsActive),
+		})
 	})
 	if err != nil {
 		return 0, fmt.Errorf("create user: %w", err)
@@ -131,6 +138,19 @@ func (r *UserRepository) UpdateUserByAdmin(ctx context.Context, id, roleID int64
 		if err := requireActiveRole(ctx, tx, roleID); err != nil {
 			return err
 		}
+		var beforeUsername string
+		var beforeRoleID int64
+		var beforeActive bool
+		var beforeFullName, beforeEmail, beforePhone, beforeBioTitle string
+		if err := tx.QueryRow(ctx, `
+			SELECT username,role_id,is_active,full_name,email,phone,bio_title
+			FROM cdt.users WHERE id=$1 FOR UPDATE`, id).
+			Scan(&beforeUsername, &beforeRoleID, &beforeActive, &beforeFullName, &beforeEmail, &beforePhone, &beforeBioTitle); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("load user before update: %w", err)
+		}
 		ct, err := tx.Exec(ctx, q, roleID, isActive, fullName, email, phone, bioTitle, actorID, id)
 		if err != nil {
 			return err
@@ -138,7 +158,11 @@ func (r *UserRepository) UpdateUserByAdmin(ctx context.Context, id, roleID int64
 		if ct.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		return nil
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "user.updated", EntityType: "user", EntityID: id,
+			Before: userAuditSnapshot(beforeUsername, beforeFullName, beforeEmail, beforePhone, beforeBioTitle, beforeRoleID, beforeActive),
+			After:  userAuditSnapshot(beforeUsername, fullName, email, phone, bioTitle, roleID, isActive),
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("update user: %w", err)
@@ -167,14 +191,23 @@ func (r *UserRepository) UpdatePasswordHash(ctx context.Context, id int64, passw
 		SET password_hash = $1, updated_at = NOW(), updated_by = $2
 		WHERE id = $3
 	`
-	ct, err := r.pool.Exec(ctx, q, passwordHash, actorID, id)
-	if err != nil {
-		return fmt.Errorf("update password: %w", err)
-	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		ct, err := tx.Exec(ctx, q, passwordHash, actorID, id)
+		if err != nil {
+			return fmt.Errorf("update password: %w", err)
+		}
+		if ct.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		action := "user.password_changed"
+		if actorID != id {
+			action = "user.password_reset"
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: action, EntityType: "user", EntityID: id,
+			After: map[string]bool{"password_changed": true},
+		})
+	})
 }
 
 func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, username, fullName, email, phone, bioTitle string) error {
@@ -184,14 +217,28 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, username, 
 		    updated_at = NOW(), updated_by = $6
 		WHERE id = $6
 	`
-	ct, err := r.pool.Exec(ctx, q, username, fullName, email, phone, bioTitle, id)
-	if err != nil {
-		return fmt.Errorf("update profile: %w", err)
-	}
-	if ct.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		var roleID int64
+		var active bool
+		var beforeFullName, beforeEmail, beforePhone, beforeBioTitle, beforeUsername string
+		if err := tx.QueryRow(ctx, `
+			SELECT username,role_id,is_active,full_name,email,phone,bio_title
+			FROM cdt.users WHERE id=$1 FOR UPDATE`, id).
+			Scan(&beforeUsername, &roleID, &active, &beforeFullName, &beforeEmail, &beforePhone, &beforeBioTitle); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return fmt.Errorf("load profile before update: %w", err)
+		}
+		if _, err := tx.Exec(ctx, q, username, fullName, email, phone, bioTitle, id); err != nil {
+			return fmt.Errorf("update profile: %w", err)
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: id, Action: "user.profile_updated", EntityType: "user", EntityID: id,
+			Before: userAuditSnapshot(beforeUsername, beforeFullName, beforeEmail, beforePhone, beforeBioTitle, roleID, active),
+			After:  userAuditSnapshot(username, fullName, email, phone, bioTitle, roleID, active),
+		})
+	})
 }
 
 func (r *UserRepository) RotateSession(
@@ -213,8 +260,26 @@ func (r *UserRepository) RotateSession(
 		`, newTokenHash, userID, expiresAt); err != nil {
 			return fmt.Errorf("create rotated session: %w", err)
 		}
-		return nil
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: userID, Action: "auth.login_success", EntityType: "user", EntityID: userID,
+		})
 	})
+}
+
+func (r *UserRepository) RecordLoginFailure(ctx context.Context, username string) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		return audit.Record(ctx, tx, audit.Entry{
+			Action: "auth.login_failed", EntityType: "user",
+			After: map[string]string{"username": username},
+		})
+	})
+}
+
+func userAuditSnapshot(username, fullName, email, phone, bioTitle string, roleID int64, active bool) map[string]any {
+	return map[string]any{
+		"username": username, "full_name": fullName, "email": email, "phone": phone,
+		"bio_title": bioTitle, "role_id": roleID, "is_active": active,
+	}
 }
 
 func (r *UserRepository) FindSessionUser(ctx context.Context, tokenHash string) (*domain.User, error) {

@@ -106,6 +106,34 @@ func TestRequirePermissionRedirectsAnonymousRequests(t *testing.T) {
 	}
 }
 
+func TestRequireAuditAccess(t *testing.T) {
+	tests := []struct {
+		name       string
+		user       *domain.User
+		wantStatus int
+	}{
+		{name: "superadmin", user: &domain.User{RoleCode: domain.RoleSuperadmin}, wantStatus: http.StatusOK},
+		{name: "direktur", user: &domain.User{RoleCode: domain.RoleDirektur}, wantStatus: http.StatusOK},
+		{name: "manager", user: &domain.User{RoleCode: domain.RoleManager}, wantStatus: http.StatusForbidden},
+		{name: "anonymous", wantStatus: http.StatusSeeOther},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodGet, "/admin/audit", nil)
+			if test.user != nil {
+				request = withACLContext(request, test.user, nil)
+			}
+			response := httptest.NewRecorder()
+			RequireAuditAccess(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			})).ServeHTTP(response, request)
+			if response.Code != test.wantStatus {
+				t.Fatalf("status = %d, want %d", response.Code, test.wantStatus)
+			}
+		})
+	}
+}
+
 func TestRequireAnyPermissionAcceptsUserOverride(t *testing.T) {
 	user := &domain.User{RoleCode: domain.RoleManager}
 	permissions := map[string]domain.PermissionSet{

@@ -168,20 +168,14 @@ func (s *ACLService) GetRolePermissions(ctx context.Context, roleID int64) ([]do
 	return s.acl.GetRolePermissions(ctx, roleID)
 }
 
-func (s *ACLService) SaveRolePermissions(ctx context.Context, roleID int64, perms map[string]domain.PermissionSet) error {
-	return s.acl.SaveRolePermissions(ctx, roleID, perms)
+func (s *ACLService) SaveRolePermissions(ctx context.Context, roleID int64, perms map[string]domain.PermissionSet, actorID int64) error {
+	return s.acl.SaveRolePermissions(ctx, roleID, perms, actorID)
 }
 
 func (s *ACLService) GetUserOverrides(ctx context.Context, userID int64) ([]domain.UserPermissionOverride, error) {
 	return s.acl.GetUserOverrides(ctx, userID)
 }
 
-func (s *ACLService) SaveUserOverrides(ctx context.Context, userID int64, overrides []domain.UserPermissionOverride) error {
-	for _, ov := range overrides {
-		ov.UserID = userID
-		if err := s.acl.UpsertUserOverride(ctx, ov); err != nil {
-			return err
-		}
-	}
-	return nil
+func (s *ACLService) SaveUserOverrides(ctx context.Context, userID int64, overrides []domain.UserPermissionOverride, actorID int64) error {
+	return s.acl.SaveUserOverrides(ctx, userID, overrides, actorID)
 }

@@ -48,6 +48,7 @@ func NewRenderer() (*Renderer, error) {
 		"acl_roles.html",
 		"master_role.html",
 		"acl_user_override.html",
+		"audit_log.html",
 		// Milestone 2: Master Data
 		"master_company.html",
 		"master_vendor.html",

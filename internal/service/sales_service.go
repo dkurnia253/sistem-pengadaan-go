@@ -183,7 +183,7 @@ func (s *SalesService) UpdateSalesOrder(ctx context.Context, so *domain.SalesOrd
 	if err := calculateSalesOrderAmounts(so); err != nil {
 		return err
 	}
-	return s.repo.UpdateSalesOrder(ctx, so, actorID)
+	return s.repo.UpdateSalesOrder(ctx, so, actorID, transitionValidator(SalesDeliveryStatus))
 }
 
 func calculateSalesOrderAmounts(so *domain.SalesOrder) error {
@@ -218,14 +218,16 @@ func (s *SalesService) CreateDeliveryNote(ctx context.Context, soID int64, deliv
 	return s.repo.CreateDeliveryNote(ctx, soID, deliveryDate, courierName, items, strings.TrimSpace(notes), actorID)
 }
 func (s *SalesService) ConfirmDelivered(ctx context.Context, id int64, actorID int64) error {
-	return s.repo.ConfirmDelivered(ctx, id, actorID)
+	return s.repo.ConfirmDelivered(ctx, id, actorID,
+		transitionValidator(DeliveryNoteStatus), transitionValidator(SalesDeliveryStatus))
 }
 func (s *SalesService) CancelDelivered(ctx context.Context, id int64, reason string, actorID int64) error {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return ErrCancelReasonDN
 	}
-	return s.repo.CancelDelivered(ctx, id, reason, actorID)
+	return s.repo.CancelDelivered(ctx, id, reason, actorID,
+		transitionValidator(DeliveryNoteStatus), transitionValidator(SalesDeliveryStatus))
 }
 
 func (s *SalesService) CancelSalesOrder(ctx context.Context, id int64, reason string, actorID int64) error {
@@ -233,5 +235,5 @@ func (s *SalesService) CancelSalesOrder(ctx context.Context, id int64, reason st
 	if reason == "" {
 		return ErrCancelReasonSO
 	}
-	return s.repo.CancelSalesOrder(ctx, id, reason, actorID)
+	return s.repo.CancelSalesOrder(ctx, id, reason, actorID, transitionValidator(SalesOrderStatus))
 }

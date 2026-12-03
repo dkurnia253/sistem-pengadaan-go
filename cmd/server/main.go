@@ -40,6 +40,7 @@ func main() {
 	purchasingRepo := repository.NewPurchasingRepository(pool)
 	salesRepo := repository.NewSalesRepository(pool)
 	milestone5Repo := repository.NewMilestone5Repository(pool)
+	auditRepo := repository.NewAuditRepository(pool)
 
 	// Bootstrap initial SUPERADMIN idempotently (safe when SEED_* are empty or already created).
 	if err := service.BootstrapSuperadmin(ctx, userRepo, aclRepo,
@@ -53,6 +54,7 @@ func main() {
 	purchasingSvc := service.NewPurchasingService(purchasingRepo)
 	salesSvc := service.NewSalesService(salesRepo)
 	milestone5Svc := service.NewMilestone5Service(milestone5Repo)
+	auditSvc := service.NewAuditService(auditRepo)
 
 	renderer, err := handler.NewRenderer()
 	if err != nil {
@@ -67,6 +69,7 @@ func main() {
 	purchasingH := handler.NewPurchasingHandler(purchasingSvc, renderer)
 	salesH := handler.NewSalesHandler(salesSvc, renderer)
 	milestone5H := handler.NewMilestone5Handler(milestone5Svc, renderer)
+	auditH := handler.NewAuditHandler(auditSvc, renderer)
 
 	mux := http.NewServeMux()
 
@@ -113,6 +116,7 @@ func main() {
 	mux.Handle("POST /acl/roles", requirePerm("master_role", "update", aclH.SaveRolePermissions))
 	mux.Handle("GET /acl/users/{id}/overrides", superOnly(aclH.UserOverrides))
 	mux.Handle("POST /acl/users/{id}/overrides", superOnly(aclH.SaveUserOverrides))
+	mux.Handle("GET /admin/audit", authMW.RequireAuth(middleware.RequireAuditAccess(http.HandlerFunc(auditH.List))))
 
 	// ─── Master Data routes (ACL enforced per action in handlers) ───────────
 	auth := func(fn http.HandlerFunc) http.Handler { return authMW.RequireAuth(fn) }
@@ -221,7 +225,7 @@ func main() {
 	srv := &http.Server{
 		Addr: ":" + cfg.AppPort,
 		Handler: middleware.RequestLogger(middleware.SecurityHeaders(
-			middleware.CSRFProtection(cfg.AppPublicOrigin, cfg.SessionCookieSecure, mux),
+			middleware.CSRFProtection(cfg.AppPublicOrigin, cfg.SessionCookieSecure, middleware.AuditRequestMetadata(mux)),
 		)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

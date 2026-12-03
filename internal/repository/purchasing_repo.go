@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/shopspring/decimal"
 
+	"sistem-pengadaan-go/internal/audit"
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/financial"
@@ -453,10 +454,7 @@ func (r *PurchasingRepository) UpdatePurchaseOrder(ctx context.Context, po *doma
 	})
 }
 
-func (r *PurchasingRepository) SetPurchaseOrderStatus(ctx context.Context, id int64, status, rejectionReason string, actorID int64) error {
-	if status != "Approved" && status != "Rejected" {
-		return fmt.Errorf("status approval tidak valid")
-	}
+func (r *PurchasingRepository) SetPurchaseOrderStatus(ctx context.Context, id int64, status, rejectionReason string, actorID int64, validateApproval StatusTransitionValidator) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var approval, receipt string
 		err := tx.QueryRow(ctx, `SELECT approval_status,receipt_status FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, id).
@@ -467,14 +465,13 @@ func (r *PurchasingRepository) SetPurchaseOrderStatus(ctx context.Context, id in
 		if err != nil {
 			return err
 		}
-		if status == "Approved" {
-			if approval != "Pending" && approval != "Rejected" {
-				return fmt.Errorf("hanya PO Pending atau Rejected yang dapat disetujui")
-			}
-		} else {
-			if approval != "Pending" && approval != "Rejected" && approval != "Approved" {
-				return fmt.Errorf("PO tidak dapat ditolak pada status saat ini")
-			}
+		if err := validateStatusTransition(validateApproval, approval, status); err != nil {
+			return err
+		}
+		if approval == status {
+			return nil
+		}
+		if status == "Rejected" {
 			if receipt != "Open" {
 				return fmt.Errorf("PO tidak dapat ditolak setelah penerimaan dimulai")
 			}
@@ -497,7 +494,16 @@ func (r *PurchasingRepository) SetPurchaseOrderStatus(ctx context.Context, id in
 		if err != nil {
 			return err
 		}
-		return nil
+		action := "po.approved"
+		if status == "Rejected" {
+			action = "po.rejected"
+		}
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: action, EntityType: "purchase_order", EntityID: id,
+			Reason: rejectionReason,
+			Before: map[string]string{"approval_status": approval, "receipt_status": receipt},
+			After:  map[string]string{"approval_status": status, "receipt_status": receipt},
+		})
 	})
 }
 
@@ -591,7 +597,7 @@ func (r *PurchasingRepository) GetReceiveNote(ctx context.Context, id int64) (*d
 	return rn, rows.Err()
 }
 
-func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64, suratJalan, notes string, items []domain.ReceiveNoteItem, actorID int64) (*domain.ReceiveNote, error) {
+func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64, suratJalan, notes string, items []domain.ReceiveNoteItem, actorID int64, validateReceipt StatusTransitionValidator) (*domain.ReceiveNote, error) {
 	rn := &domain.ReceiveNote{}
 	err := db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var approval, receipt string
@@ -697,10 +703,13 @@ func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64
 				return err
 			}
 		}
-		if err := r.recalculatePOReceipt(ctx, tx, poID); err != nil {
+		if err := r.recalculatePOReceipt(ctx, tx, poID, actorID, validateReceipt); err != nil {
 			return err
 		}
-		return nil
+		return audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "rn.posted", EntityType: "receive_note", EntityID: rn.ID,
+			After: map[string]any{"status": rn.Status, "purchase_order_id": poID, "item_count": len(receiveItems)},
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -709,7 +718,13 @@ func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64
 	return rn, nil
 }
 
-func (r *PurchasingRepository) recalculatePOReceipt(ctx context.Context, tx pgx.Tx, poID int64) error {
+func (r *PurchasingRepository) recalculatePOReceipt(ctx context.Context, tx pgx.Tx, poID, actorID int64, validateReceipt StatusTransitionValidator) error {
+	var current string
+	if err := tx.QueryRow(ctx, `
+		SELECT receipt_status FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, poID).Scan(&current); err != nil {
+		return fmt.Errorf("load Purchase Order receipt status: %w", err)
+	}
+
 	var qtyCount, completeCount int
 	err := tx.QueryRow(ctx, `
 		SELECT COUNT(*),
@@ -732,11 +747,24 @@ func (r *PurchasingRepository) recalculatePOReceipt(ctx context.Context, tx pgx.
 			}
 		}
 	}
+	if err := validateStatusTransition(validateReceipt, current, status); err != nil {
+		return err
+	}
+	if current == status {
+		return nil
+	}
 	_, err = tx.Exec(ctx, `UPDATE cdt.purchase_orders SET receipt_status=$1,updated_at=NOW() WHERE id=$2`, status, poID)
-	return err
+	if err != nil {
+		return err
+	}
+	return audit.Record(ctx, tx, audit.Entry{
+		UserID: actorID, Action: "po.receipt_status_changed", EntityType: "purchase_order", EntityID: poID,
+		Before: map[string]string{"receipt_status": current},
+		After:  map[string]string{"receipt_status": status},
+	})
 }
 
-func (r *PurchasingRepository) CancelReceiveNote(ctx context.Context, id int64, reason string, actorID int64) error {
+func (r *PurchasingRepository) CancelReceiveNote(ctx context.Context, id int64, reason string, actorID int64, validateRN, validateReceipt StatusTransitionValidator) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var status, poID int64
 		var rnStatus string
@@ -747,8 +775,11 @@ func (r *PurchasingRepository) CancelReceiveNote(ctx context.Context, id int64, 
 		if err != nil {
 			return err
 		}
+		if err := validateStatusTransition(validateRN, rnStatus, "Cancelled"); err != nil {
+			return err
+		}
 		if rnStatus == "Cancelled" {
-			return fmt.Errorf("Receive Note sudah dibatalkan")
+			return nil
 		}
 		if err := tx.QueryRow(ctx, `SELECT id FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, poID).Scan(&poID); err != nil {
 			return fmt.Errorf("lock Purchase Order for receive-note cancellation: %w", err)
@@ -841,7 +872,14 @@ func (r *PurchasingRepository) CancelReceiveNote(ctx context.Context, id int64, 
 		if _, err := tx.Exec(ctx, `UPDATE cdt.receive_notes SET status='Cancelled',cancel_reason=$1,updated_at=NOW(),updated_by=$2 WHERE id=$3`, reason, actorID, id); err != nil {
 			return err
 		}
-		if err := r.recalculatePOReceipt(ctx, tx, poID); err != nil {
+		if err := audit.Record(ctx, tx, audit.Entry{
+			UserID: actorID, Action: "rn.cancelled", EntityType: "receive_note", EntityID: id, Reason: reason,
+			Before: map[string]string{"status": rnStatus},
+			After:  map[string]string{"status": "Cancelled"},
+		}); err != nil {
+			return err
+		}
+		if err := r.recalculatePOReceipt(ctx, tx, poID, actorID, validateReceipt); err != nil {
 			return err
 		}
 		return nil

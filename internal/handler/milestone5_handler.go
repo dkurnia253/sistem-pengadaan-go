@@ -108,12 +108,13 @@ func (h *Milestone5Handler) SetTaxActive(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Milestone5Handler) DeleteTax(w http.ResponseWriter, r *http.Request) {
+	user := middleware.CurrentUser(r.Context())
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
 		redirectWithMsg(w, r, "/master/taxes", "error", "ID tidak valid")
 		return
 	}
-	if err := h.m5.DeleteTax(r.Context(), id); err != nil {
+	if err := h.m5.DeleteTax(r.Context(), id, user.ID); err != nil {
 		redirectWithMsg(w, r, "/master/taxes", "error", "Gagal menghapus pajak: "+err.Error())
 		return
 	}

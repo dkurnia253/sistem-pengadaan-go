@@ -491,12 +491,13 @@ func (h *MasterHandler) SaveProductPrice(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *MasterHandler) DeleteProductPrice(w http.ResponseWriter, r *http.Request) {
+	user := middleware.CurrentUser(r.Context())
 	productID, err := strconv.ParseInt(r.PathValue("product_id"), 10, 64)
 	if err != nil || productID <= 0 {
 		redirectWithMsg(w, r, "/master/prices", "error", "ID produk tidak valid")
 		return
 	}
-	if err := h.master.DeleteProductPrice(r.Context(), productID); err != nil {
+	if err := h.master.DeleteProductPrice(r.Context(), productID, user.ID); err != nil {
 		redirectWithMsg(w, r, "/master/prices", "error", "Gagal menghapus harga: "+err.Error())
 		return
 	}

@@ -233,6 +233,6 @@ func calculateSellPrice(buyPrice, marginPercent decimal.Decimal) decimal.Decimal
 	return buyPrice.Add(margin).Round(2)
 }
 
-func (s *MasterService) DeleteProductPrice(ctx context.Context, productID int64) error {
-	return s.repo.DeleteProductPrice(ctx, productID)
+func (s *MasterService) DeleteProductPrice(ctx context.Context, productID, actorID int64) error {
+	return s.repo.DeleteProductPrice(ctx, productID, actorID)
 }

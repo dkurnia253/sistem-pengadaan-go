@@ -135,7 +135,7 @@
       </section>
       {{end}}
 
-      {{if or .User.IsSuperadmin (canRead "master_role")}}
+      {{if or .User.IsSuperadmin (canRead "master_role") (eq .User.RoleCode "DIREKTUR")}}
       <section class="nav-group" data-nav-group="administration">
         <button type="button" class="nav-group-toggle" data-nav-toggle title="Administration" aria-expanded="false" aria-controls="nav-administration">
           <span class="nav-group-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m7-10a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
@@ -144,6 +144,7 @@
         <div class="nav-group-panel" id="nav-administration" data-nav-panel>
           {{if .User.IsSuperadmin}}<a class="nav-link {{if eq .ActiveMenu "acl_users"}}nav-active{{end}}" data-nav-item="{{if eq .ActiveMenu "acl_users"}}true{{end}}" href="/acl/users">Master User (ACL)</a>{{end}}
           {{if canRead "master_role"}}<a class="nav-link {{if eq .ActiveMenu "master_role"}}nav-active{{end}}" data-nav-item="{{if eq .ActiveMenu "master_role"}}true{{end}}" href="/admin/roles">Master Role</a><a class="nav-link {{if eq .ActiveMenu "acl_roles"}}nav-active{{end}}" data-nav-item="{{if eq .ActiveMenu "acl_roles"}}true{{end}}" href="/acl/roles">Role Permissions</a>{{end}}
+          {{if or .User.IsSuperadmin (eq .User.RoleCode "DIREKTUR")}}<a class="nav-link {{if eq .ActiveMenu "audit_log"}}nav-active{{end}}" data-nav-item="{{if eq .ActiveMenu "audit_log"}}true{{end}}" href="/admin/audit">Audit Log</a>{{end}}
         </div>
       </section>
       {{end}}
