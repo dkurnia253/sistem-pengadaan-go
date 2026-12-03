@@ -38,10 +38,12 @@
             {{if canCancel "master_vendor"}}
               {{if .IsActive}}
               <form method="post" action="/master/vendors/{{.ID}}/deactivate" class="inline">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                 <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-amber-200 bg-white text-amber-800 hover:bg-amber-50 focus:ring-amber-500 min-h-10 px-3 py-1.5 text-xs">Nonaktifkan</button>
               </form>
               {{else}}
               <form method="post" action="/master/vendors/{{.ID}}/activate" class="inline">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
                 <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 focus:ring-emerald-500 min-h-10 px-3 py-1.5 text-xs">Aktifkan</button>
               </form>
               {{end}}
@@ -49,6 +51,7 @@
             {{if canDelete "master_vendor"}}
             <form method="post" action="/master/vendors/{{.ID}}/delete" class="inline"
                   data-confirm-message="Hapus vendor {{.Name}}?">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
               <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Hapus</button>
             </form>
             {{end}}
@@ -69,6 +72,7 @@
       <div class="modal-header"><h5 class="modal-title">Tambah Vendor Baru</h5>
         <button type="button" class="app-close" data-modal-close aria-label="Tutup"></button></div>
       <form method="post" action="/master/vendors">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
         <div class="p-5 grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
           <div class="col-span-full md:col-span-6">
             <label class="block text-sm font-medium text-slate-700">Nama Vendor <span class="text-red-600">*</span></label>

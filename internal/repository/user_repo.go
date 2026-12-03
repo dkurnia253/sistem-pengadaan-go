@@ -194,15 +194,27 @@ func (r *UserRepository) UpdateProfile(ctx context.Context, id int64, username, 
 	return nil
 }
 
-func (r *UserRepository) CreateSession(ctx context.Context, tokenHash string, userID int64, expiresAt time.Time) error {
-	const q = `
-		INSERT INTO cdt.sessions (token_hash, user_id, expires_at)
-		VALUES ($1, $2, $3)
-	`
-	if _, err := r.pool.Exec(ctx, q, tokenHash, userID, expiresAt); err != nil {
-		return fmt.Errorf("create session: %w", err)
-	}
-	return nil
+func (r *UserRepository) RotateSession(
+	ctx context.Context,
+	previousTokenHash string,
+	newTokenHash string,
+	userID int64,
+	expiresAt time.Time,
+) error {
+	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
+		if previousTokenHash != "" {
+			if _, err := tx.Exec(ctx, `DELETE FROM cdt.sessions WHERE token_hash = $1`, previousTokenHash); err != nil {
+				return fmt.Errorf("delete previous session: %w", err)
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO cdt.sessions (token_hash, user_id, expires_at)
+			VALUES ($1, $2, $3)
+		`, newTokenHash, userID, expiresAt); err != nil {
+			return fmt.Errorf("create rotated session: %w", err)
+		}
+		return nil
+	})
 }
 
 func (r *UserRepository) FindSessionUser(ctx context.Context, tokenHash string) (*domain.User, error) {

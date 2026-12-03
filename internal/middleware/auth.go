@@ -21,12 +21,12 @@ const (
 // AuthMiddleware loads the authenticated user and effective permissions from the session cookie.
 type AuthMiddleware struct {
 	auth         *service.AuthService
-	isProduction bool
+	secureCookie bool
 }
 
 // NewAuthMiddleware creates an AuthMiddleware.
-func NewAuthMiddleware(auth *service.AuthService, isProduction bool) *AuthMiddleware {
-	return &AuthMiddleware{auth: auth, isProduction: isProduction}
+func NewAuthMiddleware(auth *service.AuthService, secureCookie bool) *AuthMiddleware {
+	return &AuthMiddleware{auth: auth, secureCookie: secureCookie}
 }
 
 // RequireAuth enforces a valid session cookie and redirects unauthenticated requests to /login.
@@ -47,6 +47,7 @@ func (m *AuthMiddleware) RequireAuth(next http.Handler) http.Handler {
 
 		ctx := context.WithValue(r.Context(), ctxUserKey, user)
 		ctx = context.WithValue(ctx, ctxPermissionsKey, perms)
+		ctx = context.WithValue(ctx, csrfTokenContextKey, CSRFTokenForSession(cookie.Value))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -59,8 +60,9 @@ func (m *AuthMiddleware) SetSessionCookie(w http.ResponseWriter, rawToken string
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   m.isProduction,
+		Secure:   m.secureCookie,
 		MaxAge:   86400,
+		Expires:  time.Now().Add(24 * time.Hour),
 	})
 }
 
@@ -72,10 +74,15 @@ func (m *AuthMiddleware) ClearSessionCookie(w http.ResponseWriter) {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   m.isProduction,
+		Secure:   m.secureCookie,
 		MaxAge:   -1,
 		Expires:  time.Unix(1, 0).UTC(),
 	})
+}
+
+// ClearLoginCSRFCookie expires the pre-authentication CSRF cookie.
+func (m *AuthMiddleware) ClearLoginCSRFCookie(w http.ResponseWriter) {
+	ClearLoginCSRFCookie(w, m.secureCookie)
 }
 
 // CurrentUser extracts the authenticated user from request context.

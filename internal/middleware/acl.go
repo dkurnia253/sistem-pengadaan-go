@@ -26,12 +26,7 @@ func RequirePermission(moduleCode, action string, next http.Handler) http.Handle
 			http.Redirect(w, r, "/login", http.StatusSeeOther)
 			return
 		}
-		if user.IsSuperadmin() {
-			next.ServeHTTP(w, r)
-			return
-		}
-		perms := CurrentPermissions(r.Context())
-		if ps, ok := perms[moduleCode]; ok && ps.Allows(action) {
+		if HasPermission(user, CurrentPermissions(r.Context()), moduleCode, action) {
 			next.ServeHTTP(w, r)
 			return
 		}

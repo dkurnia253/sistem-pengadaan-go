@@ -18,13 +18,13 @@ import (
 
 var (
 	ErrInvalidCredentials = errors.New("username atau password salah")
-	ErrInactiveAccount    = errors.New("akun tidak aktif")
 	ErrWrongCurrentPass   = errors.New("password saat ini tidak sesuai")
 	ErrWeakPassword       = errors.New("password minimal 8 karakter")
 	ErrInvalidUsername    = errors.New("username wajib diisi (minimal 3 karakter)")
 )
 
 const sessionTTL = 24 * time.Hour
+const dummyPasswordHash = "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy"
 
 // AuthService manages authentication, sessions, and user profile updates.
 type AuthService struct {
@@ -37,8 +37,13 @@ func NewAuthService(users *repository.UserRepository, acl *repository.ACLReposit
 	return &AuthService{users: users, acl: acl}
 }
 
-// Login authenticates a user by username/password and returns a raw session token.
-func (s *AuthService) Login(ctx context.Context, username, password string) (string, *domain.User, error) {
+// Login authenticates a user, rotates any current browser session, and returns a raw session token.
+func (s *AuthService) Login(
+	ctx context.Context,
+	username string,
+	password string,
+	previousSessionToken string,
+) (string, *domain.User, error) {
 	username = strings.TrimSpace(username)
 	if username == "" || password == "" {
 		return "", nil, ErrInvalidCredentials
@@ -47,12 +52,14 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (str
 	user, err := s.users.FindByUsername(ctx, username)
 	if err != nil {
 		if errors.Is(err, repository.ErrNotFound) {
+			compareDummyPassword(password)
 			return "", nil, ErrInvalidCredentials
 		}
 		return "", nil, err
 	}
 	if !user.IsActive {
-		return "", nil, ErrInactiveAccount
+		compareDummyPassword(password)
+		return "", nil, ErrInvalidCredentials
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
@@ -63,7 +70,17 @@ func (s *AuthService) Login(ctx context.Context, username, password string) (str
 	if err != nil {
 		return "", nil, err
 	}
-	if err := s.users.CreateSession(ctx, tokenHash, user.ID, time.Now().Add(sessionTTL)); err != nil {
+	previousTokenHash := ""
+	if previousSessionToken != "" {
+		previousTokenHash = hashToken(previousSessionToken)
+	}
+	if err := s.users.RotateSession(
+		ctx,
+		previousTokenHash,
+		tokenHash,
+		user.ID,
+		time.Now().Add(sessionTTL),
+	); err != nil {
 		return "", nil, err
 	}
 	return rawToken, user, nil
@@ -146,6 +163,10 @@ func generateSessionToken() (raw string, hash string, err error) {
 	}
 	raw = hex.EncodeToString(b)
 	return raw, hashToken(raw), nil
+}
+
+func compareDummyPassword(password string) {
+	_ = bcrypt.CompareHashAndPassword([]byte(dummyPasswordHash), []byte(password))
 }
 
 func hashToken(raw string) string {

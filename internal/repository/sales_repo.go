@@ -174,7 +174,7 @@ func (r *SalesRepository) GetSalesOrder(ctx context.Context, id int64) (*domain.
 
 func (r *SalesRepository) CreateSalesOrder(ctx context.Context, s *domain.SalesOrder, actorID int64) error {
 	return db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
-		number, err := db.NextDocumentNumber(ctx, tx, "SO", db.NowWIB(), 4)
+		number, err := db.NextDocumentNumber(ctx, tx, "SO", db.NowWIB())
 		if err != nil {
 			return err
 		}
@@ -491,33 +491,23 @@ func (r *SalesRepository) CreateDeliveryNote(ctx context.Context, soID int64, de
 			return fmt.Errorf("SO sudah memiliki invoice")
 		}
 
-		number, err := db.NextDocumentNumber(ctx, tx, "DN", db.NowWIB(), 4)
-		if err != nil {
-			return err
+		type pendingItem struct {
+			soItemID  int64
+			productID int64
+			qty       int
 		}
-		dn.DNNumber = number
-		dn.DNDate = db.NowWIB()
-		dn.DeliveryDate = deliveryDate.In(db.WIB())
-		dn.SOID = soID
-		dn.CourierName = courierName
-		dn.Status = "On Delivery"
-		dn.Notes = notes
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO cdt.delivery_notes
-			  (dn_number,dn_date,delivery_date,courier_name,so_id,status,notes,created_by,updated_by)
-			VALUES ($1,$2,$3,$4,$5,'On Delivery',$6,$7,$7) RETURNING id,created_at,updated_at`,
-			number, dn.DNDate, dn.DeliveryDate, courierName, soID, notes, actorID).Scan(&dn.ID, &dn.CreatedAt, &dn.UpdatedAt); err != nil {
-			return err
-		}
-
+		var pendingItems []pendingItem
+		requestedBySOItem := make(map[int64]int)
+		requestedByProduct := make(map[int64]int)
 		totalQty := 0
 		for i := range items {
-			item := &items[i]
+			item := items[i]
 			if item.Qty <= 0 {
 				continue
 			}
 			totalQty += item.Qty
-			var qty, delivered, productID int
+			var qty, delivered int
+			var productID int64
 			err := tx.QueryRow(ctx, `
 				SELECT qty,delivered_qty,product_id
 				FROM cdt.sales_order_items WHERE id=$1 AND so_id=$2 FOR UPDATE`, item.SOItemID, soID).Scan(&qty, &delivered, &productID)
@@ -535,34 +525,65 @@ func (r *SalesRepository) CreateDeliveryNote(ctx context.Context, soID int64, de
 				WHERE dni.so_item_id=$1 AND dn.status='On Delivery'`, item.SOItemID).Scan(&activeQty); err != nil {
 				return err
 			}
-			remaining := qty - delivered - activeQty
+			remaining := qty - delivered - activeQty - requestedBySOItem[item.SOItemID]
 			if item.Qty > remaining {
 				return fmt.Errorf("qty pengiriman melebihi sisa SO untuk produk ID %d", productID)
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO cdt.warehouse_stocks (product_id,good_qty,defective_qty,reserved_qty) VALUES ($1,0,0,0) ON CONFLICT (product_id) DO NOTHING`, productID); err != nil {
+			requestedBySOItem[item.SOItemID] += item.Qty
+			requestedByProduct[productID] += item.Qty
+			pendingItems = append(pendingItems, pendingItem{soItemID: item.SOItemID, productID: productID, qty: item.Qty})
+		}
+		if totalQty <= 0 {
+			return fmt.Errorf("minimal satu item pengiriman harus lebih dari 0")
+		}
+
+		productIDs := make([]int64, 0, len(requestedByProduct))
+		for productID := range requestedByProduct {
+			productIDs = append(productIDs, productID)
+		}
+		if err := ensureWarehouseStockRows(ctx, tx, productIDs); err != nil {
+			return err
+		}
+		stocks, err := lockWarehouseStocks(ctx, tx, productIDs)
+		if err != nil {
+			return err
+		}
+		for _, productID := range sortedUniqueIDs(productIDs) {
+			if err := validateAvailableStock(productID, stocks[productID], requestedByProduct[productID]); err != nil {
 				return err
 			}
-			var good, reserved int
-			if err := tx.QueryRow(ctx, `SELECT good_qty,reserved_qty FROM cdt.warehouse_stocks WHERE product_id=$1 FOR UPDATE`, productID).Scan(&good, &reserved); err != nil {
+		}
+
+		number, err := db.NextDocumentNumber(ctx, tx, "DN", db.NowWIB())
+		if err != nil {
+			return err
+		}
+		dn.DNNumber = number
+		dn.DNDate = db.NowWIB()
+		dn.DeliveryDate = deliveryDate.In(db.WIB())
+		dn.SOID = soID
+		dn.CourierName = courierName
+		dn.Status = "On Delivery"
+		dn.Notes = notes
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO cdt.delivery_notes
+			  (dn_number,dn_date,delivery_date,courier_name,so_id,status,notes,created_by,updated_by)
+			VALUES ($1,$2,$3,$4,$5,'On Delivery',$6,$7,$7) RETURNING id,created_at,updated_at`,
+			number, dn.DNDate, dn.DeliveryDate, courierName, soID, notes, actorID).Scan(&dn.ID, &dn.CreatedAt, &dn.UpdatedAt); err != nil {
+			return err
+		}
+		for _, item := range pendingItems {
+			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET reserved_qty=reserved_qty+$1,updated_at=NOW() WHERE product_id=$2`, item.qty, item.productID); err != nil {
 				return err
 			}
-			if good-reserved < item.Qty {
-				return fmt.Errorf("stock tersedia tidak cukup untuk produk ID %d", productID)
-			}
-			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET reserved_qty=reserved_qty+$1,updated_at=NOW() WHERE product_id=$2`, item.Qty, productID); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO cdt.delivery_note_items (dn_id,so_item_id,product_id,qty) VALUES ($1,$2,$3,$4)`, dn.ID, item.SOItemID, productID, item.Qty); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO cdt.delivery_note_items (dn_id,so_item_id,product_id,qty) VALUES ($1,$2,$3,$4)`, dn.ID, item.soItemID, item.productID, item.qty); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO cdt.stock_movements (product_id,ref_type,ref_id,good_delta,defective_delta,reserved_delta,notes,created_by)
-				VALUES ($1,'DN',$2,0,0,$3,$4,$5)`, productID, dn.ID, item.Qty, fmt.Sprintf("Delivery Note %s", dn.DNNumber), actorID); err != nil {
+				VALUES ($1,'DN',$2,0,0,$3,$4,$5)`, item.productID, dn.ID, item.qty, fmt.Sprintf("Delivery Note %s", dn.DNNumber), actorID); err != nil {
 				return err
 			}
-		}
-		if totalQty <= 0 {
-			return fmt.Errorf("minimal satu item pengiriman harus lebih dari 0")
 		}
 		return nil
 	})
@@ -587,12 +608,19 @@ func (r *SalesRepository) ConfirmDelivered(ctx context.Context, id int64, actorI
 		if status != "On Delivery" {
 			return fmt.Errorf("Delivery Note tidak berstatus On Delivery")
 		}
+		if err := tx.QueryRow(ctx, `SELECT id FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, soID).Scan(&soID); err != nil {
+			return fmt.Errorf("lock Sales Order for delivery confirmation: %w", err)
+		}
 		rows, err := tx.Query(ctx, `SELECT so_item_id,product_id,qty FROM cdt.delivery_note_items WHERE dn_id=$1`, id)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
-		type deliveredItem struct{ soItemID, productID, qty int }
+		type deliveredItem struct {
+			soItemID  int64
+			productID int64
+			qty       int
+		}
 		var items []deliveredItem
 		for rows.Next() {
 			var v deliveredItem
@@ -604,14 +632,29 @@ func (r *SalesRepository) ConfirmDelivered(ctx context.Context, id int64, actorI
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		rows.Close()
+
+		productIDs := make([]int64, 0, len(items))
+		neededByProduct := make(map[int64]int)
 		for _, item := range items {
-			var good, reserved int
-			if err := tx.QueryRow(ctx, `SELECT good_qty,reserved_qty FROM cdt.warehouse_stocks WHERE product_id=$1 FOR UPDATE`, item.productID).Scan(&good, &reserved); err != nil {
-				return err
+			productIDs = append(productIDs, item.productID)
+			neededByProduct[item.productID] += item.qty
+		}
+		stocks, err := lockWarehouseStocks(ctx, tx, productIDs)
+		if err != nil {
+			return err
+		}
+		for _, productID := range sortedUniqueIDs(productIDs) {
+			stock := stocks[productID]
+			needed := neededByProduct[productID]
+			if stock.good < needed || stock.reserved < needed {
+				return fmt.Errorf(
+					"stok baik atau reserve tidak cukup untuk menyelesaikan DN produk ID %d: baik %d, reserve %d, dibutuhkan %d",
+					productID, stock.good, stock.reserved, needed,
+				)
 			}
-			if good < item.qty || reserved < item.qty {
-				return fmt.Errorf("stock atau reserve tidak cukup untuk produk ID %d", item.productID)
-			}
+		}
+		for _, item := range items {
 			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET good_qty=good_qty-$1,reserved_qty=reserved_qty-$2,updated_at=NOW() WHERE product_id=$3`,
 				item.qty, item.qty, item.productID); err != nil {
 				return err
@@ -647,6 +690,9 @@ func (r *SalesRepository) CancelDelivered(ctx context.Context, id int64, reason 
 		if status != "Delivered" {
 			return fmt.Errorf("hanya Delivery Note Delivered yang dapat dibatalkan")
 		}
+		if err := tx.QueryRow(ctx, `SELECT id FROM cdt.sales_orders WHERE id=$1 FOR UPDATE`, soID).Scan(&soID); err != nil {
+			return fmt.Errorf("lock Sales Order for delivery cancellation: %w", err)
+		}
 		var invoiced bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM cdt.sales_invoices WHERE so_id=$1)`, soID).Scan(&invoiced); err != nil {
 			return err
@@ -659,7 +705,11 @@ func (r *SalesRepository) CancelDelivered(ctx context.Context, id int64, reason 
 			return err
 		}
 		defer rows.Close()
-		type cancelItem struct{ soItemID, productID, qty int }
+		type cancelItem struct {
+			soItemID  int64
+			productID int64
+			qty       int
+		}
 		var items []cancelItem
 		for rows.Next() {
 			var v cancelItem
@@ -671,11 +721,33 @@ func (r *SalesRepository) CancelDelivered(ctx context.Context, id int64, reason 
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		rows.Close()
+
+		productIDs := make([]int64, 0, len(items))
+		neededBySOItem := make(map[int64]int)
+		for _, item := range items {
+			productIDs = append(productIDs, item.productID)
+			neededBySOItem[item.soItemID] += item.qty
+		}
+		if _, err := lockWarehouseStocks(ctx, tx, productIDs); err != nil {
+			return err
+		}
+		for soItemID, needed := range neededBySOItem {
+			var delivered int
+			if err := tx.QueryRow(ctx, `
+				SELECT delivered_qty FROM cdt.sales_order_items
+				WHERE id=$1 AND so_id=$2 FOR UPDATE`, soItemID, soID).Scan(&delivered); err != nil {
+				return fmt.Errorf("lock Sales Order item for delivery cancellation: %w", err)
+			}
+			if delivered < needed {
+				return fmt.Errorf("qty terkirim tidak cukup untuk membatalkan DN pada item SO ID %d", soItemID)
+			}
+		}
 		for _, item := range items {
 			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET good_qty=good_qty+$1,updated_at=NOW() WHERE product_id=$2`, item.qty, item.productID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE cdt.sales_order_items SET delivered_qty=GREATEST(delivered_qty-$1,0) WHERE id=$2`, item.qty, item.soItemID); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE cdt.sales_order_items SET delivered_qty=delivered_qty-$1 WHERE id=$2`, item.qty, item.soItemID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `

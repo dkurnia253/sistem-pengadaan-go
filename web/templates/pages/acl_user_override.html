@@ -8,6 +8,7 @@
 </div>
 
 <form method="post" action="/acl/users/{{.TargetUser.ID}}/overrides">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
   <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
     <div class="max-w-full overflow-x-auto overscroll-x-contain">
       <table class="w-full text-left text-sm text-sm table-bordered align-middle mb-0">

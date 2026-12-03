@@ -26,4 +26,11 @@ Thumbs.db
 GEMINI.md
 PRD.md
 DESIGN.md
+ROADMAP.md
+PRD.md*
+ROADMAP.md*
+.agent/
+.gemini/
+.github/
+.impeccable/
 .agents/

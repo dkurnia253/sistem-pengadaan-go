@@ -11,9 +11,10 @@
   <div class="border-b border-slate-200 bg-white px-5 py-4 font-semibold text-slate-800 bg-white font-semibold">Tambah / Update Harga Produk</div>
   <div class="p-5">
     <form method="post" action="/master/prices" class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3 items-end">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
       <div class="col-span-full md:col-span-4">
         <label class="block text-sm font-medium text-slate-700">Produk <span class="text-red-600">*</span></label>
-        <select name="product_id" id="selProduct" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required onchange="calcSell()">
+        <select name="product_id" id="selProduct" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required data-onchange="calc-sell">
           <option value="">— Pilih Produk —</option>
           {{range .Products}}
           <option value="{{.ID}}" data-vendor="{{.VendorCode}} — {{.VendorName}}">{{.ProductCode}} — {{.Name}}</option>
@@ -22,11 +23,11 @@
       </div>
       <div class="col-span-full md:col-span-2">
         <label class="block text-sm font-medium text-slate-700">Harga Beli (Rp)</label>
-        <input type="number" id="inpBuy" name="buy_price" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" min="0" step="0.01" value="0" oninput="calcSell()" required>
+        <input type="number" id="inpBuy" name="buy_price" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" min="0" step="0.01" value="0" data-oninput="calc-sell" required>
       </div>
       <div class="col-span-full md:col-span-2">
         <label class="block text-sm font-medium text-slate-700">Margin Vendor (%)</label>
-        <input type="number" id="inpMargin" name="margin_percent" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" min="0" step="0.01" value="0" oninput="calcSell()" required>
+        <input type="number" id="inpMargin" name="margin_percent" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" min="0" step="0.01" value="0" data-oninput="calc-sell" required>
       </div>
       <div class="col-span-full md:col-span-2">
         <label class="block text-sm font-medium text-slate-700">Harga Jual (Rp) <small class="text-slate-500">(preview)</small></label>
@@ -64,6 +65,7 @@
             {{if canDelete "master_price"}}
             <form method="post" action="/master/prices/{{.ProductID}}/delete" class="inline"
                   data-confirm-message="Hapus harga untuk {{.ProductCode}}?">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
               <button class="inline-flex min-h-11 items-center justify-center rounded-lg border border-transparent px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 border border-red-200 bg-white text-red-700 hover:bg-red-50 focus:ring-red-500 min-h-10 px-3 py-1.5 text-xs">Hapus</button>
             </form>
             {{end}}
@@ -77,7 +79,7 @@
   </div>
 </div>
 
-<script>
+<script nonce="{{$.CSPNonce}}">
 function calcSell() {
   var buy = parseFloat(document.getElementById('inpBuy').value) || 0;
   var margin = parseFloat(document.getElementById('inpMargin').value) || 0;

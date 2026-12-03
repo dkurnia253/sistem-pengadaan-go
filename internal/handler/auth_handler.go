@@ -31,27 +31,37 @@ func (h *AuthHandler) ShowLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	h.renderer.RenderLogin(w, map[string]any{})
+	h.renderer.RenderLogin(w, r, http.StatusOK, map[string]any{})
 }
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		h.renderer.RenderLogin(w, map[string]any{"Error": "Form tidak valid"})
+		h.renderer.RenderLogin(w, r, http.StatusBadRequest, map[string]any{"Error": "Form tidak valid"})
 		return
 	}
 	username := r.FormValue("username")
 	password := r.FormValue("password")
 
-	token, _, err := h.auth.Login(r.Context(), username, password)
+	previousSessionToken := ""
+	if cookie, err := r.Cookie(middleware.SessionCookieName); err == nil {
+		previousSessionToken = cookie.Value
+	}
+	token, _, err := h.auth.Login(r.Context(), username, password, previousSessionToken)
 	if err != nil {
-		h.renderer.RenderLogin(w, map[string]any{
-			"Error":    err.Error(),
-			"Username": username,
-		})
+		message := "Login tidak dapat diproses. Silakan coba kembali."
+		status := http.StatusInternalServerError
+		if errors.Is(err, service.ErrInvalidCredentials) {
+			status = http.StatusUnauthorized
+			message = "Username atau password salah."
+		} else {
+			log.Printf("login: authentication failed: %v", err)
+		}
+		h.renderer.RenderLogin(w, r, status, map[string]any{"Error": message, "Username": username})
 		return
 	}
 
 	h.authMW.SetSessionCookie(w, token)
+	h.authMW.ClearLoginCSRFCookie(w)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 

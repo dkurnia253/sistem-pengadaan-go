@@ -7,6 +7,7 @@
 </div>
 
 <form id="form-company" method="post" action="/master/company" enctype="multipart/form-data">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
   <input type="hidden" name="id" value="{{if .Company}}{{.Company.ID}}{{end}}">
   <section class="mb-4 flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center" aria-label="Logo Perusahaan">
     <div id="companyLogoPreview" class="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-2xl font-bold tracking-wide text-slate-500" aria-live="polite">

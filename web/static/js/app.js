@@ -1,12 +1,54 @@
 (() => {
   const storageKey = "sistem-pengadaan-ui";
   const desktopViewport = window.matchMedia("(min-width: 1024px)");
+  const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || "";
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = (input, init = {}) => {
+    const requestURL = new URL(input instanceof Request ? input.url : input, window.location.href);
+    if (requestURL.origin !== window.location.origin) return nativeFetch(input, init);
+
+    const headers = new Headers(input instanceof Request ? input.headers : undefined);
+    new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+    headers.set("X-CSRF-Token", csrfToken);
+    return nativeFetch(input, { ...init, headers });
+  };
   const sidebar = document.getElementById("appSidebar");
   const backdrop = document.getElementById("sidebarBackdrop");
   const sidebarToggle = document.getElementById("sidebarToggle");
   const groups = Array.from(document.querySelectorAll("[data-nav-group]"));
   const modalFocusReturn = new WeakMap();
   let modalIndex = 0;
+
+  const delegatedActions = {
+    "toggle-so": () => window.toggleSO(),
+    "load-so-items": () => window.loadSOItems(),
+    "apply-price": (element) => window.applyPrice(element),
+    "calc-row": (element) => window.calcRow(element),
+    "remove-po-row": (element) => window.removePORow(element),
+    "add-po-row": () => window.addPORow(),
+    "sales-product-change": (element) => {
+      window.applySellPrice(element);
+      window.checkDuplicateSOProducts();
+    },
+    "calc-so-row": (element) => window.calcSORow(element),
+    "remove-so-row": (element) => window.removeSORow(element),
+    "add-so-row": () => window.addSORow(),
+    "calc-sell": () => window.calcSell(),
+    "calc-invoice-preview": () => window.calcInvoicePreview(),
+    "submit-form": (element) => element.form?.requestSubmit(),
+  };
+
+  function runDelegatedAction(event, attribute) {
+    if (!(event.target instanceof Element)) return;
+    const element = event.target.closest(`[${attribute}]`);
+    if (!element) return;
+    const action = delegatedActions[element.getAttribute(attribute)];
+    action?.(element);
+  }
+
+  document.addEventListener("change", (event) => runDelegatedAction(event, "data-onchange"));
+  document.addEventListener("input", (event) => runDelegatedAction(event, "data-oninput"));
+  document.addEventListener("click", (event) => runDelegatedAction(event, "data-onclick"));
 
   const rupiahNumber = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
   window.formatIDR = (amount) => {
@@ -506,7 +548,7 @@
         }
         try {
           const response = await fetch(url, {
-            headers: { Accept: "application/json" },
+            headers: { Accept: "application/json", "X-CSRF-Token": csrfToken },
             credentials: "same-origin",
             signal: requestController.signal,
           });

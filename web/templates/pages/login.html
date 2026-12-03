@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{$.CSRFToken}}">
   <title>Login — Sistem Pengadaan</title>
-  <script>
+  <script nonce="{{$.CSPNonce}}">
     window.tailwind = window.tailwind || {};
     window.tailwind.config = {
       theme: {
@@ -34,6 +35,7 @@
       {{end}}
 
       <form method="post" action="/login" class="space-y-5">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
         <div>
           <label for="username" class="mb-1.5 block text-sm font-medium text-slate-700">Username</label>
           <input id="username" type="text" name="username" value="{{.Username}}" autocomplete="username" class="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100" required autofocus>

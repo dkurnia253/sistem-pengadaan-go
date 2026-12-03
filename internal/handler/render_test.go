@@ -4,14 +4,46 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/middleware"
 )
 
 func TestNewRendererParsesEmbeddedTemplates(t *testing.T) {
 	if _, err := NewRenderer(); err != nil {
 		t.Fatalf("NewRenderer() error = %v", err)
+	}
+}
+
+func TestRenderLoginIncludesCSRFTokenAndCSPNonce(t *testing.T) {
+	renderer, err := NewRenderer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := middleware.SecurityHeaders(middleware.CSRFProtection("", false, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		renderer.RenderLogin(w, r, http.StatusOK, map[string]any{})
+	})))
+	response := httptest.NewRecorder()
+	login.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/login", nil))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	}
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected login CSRF cookie, got %d cookies", len(cookies))
+	}
+	if !strings.Contains(response.Body.String(), `name="_csrf" value="`+cookies[0].Value+`"`) {
+		t.Fatal("login form did not contain the CSRF token from its cookie")
+	}
+	if !strings.Contains(response.Body.String(), `nonce="`) ||
+		!strings.Contains(response.Header().Get("Content-Security-Policy"), "'nonce-") {
+		t.Fatal("login page did not include its CSP nonce")
+	}
+	if response.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("login page must not be cached")
 	}
 }
 

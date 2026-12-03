@@ -38,11 +38,34 @@ func TestClearSessionCookieExpiresMatchingPath(t *testing.T) {
 	if len(cookies) != 1 {
 		t.Fatalf("expected one cookie, got %d", len(cookies))
 	}
+
 	cookie := cookies[0]
 	if cookie.Name != SessionCookieName || cookie.Path != "/" || cookie.MaxAge != -1 {
 		t.Fatalf("unexpected cleared cookie: %+v", cookie)
 	}
 	if cookie.Expires.IsZero() || cookie.Expires.After(time.Now()) {
 		t.Fatalf("expected cookie expiry in the past, got %v", cookie.Expires)
+	}
+}
+
+func TestSetSessionCookieUsesSecureSessionAttributes(t *testing.T) {
+	middleware := NewAuthMiddleware(nil, true)
+	response := httptest.NewRecorder()
+	middleware.SetSessionCookie(response, "rotated-token")
+
+	cookies := response.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected one cookie, got %d", len(cookies))
+	}
+	cookie := cookies[0]
+	if cookie.Name != SessionCookieName ||
+		cookie.Value != "rotated-token" ||
+		!cookie.HttpOnly ||
+		!cookie.Secure ||
+		cookie.SameSite != http.SameSiteLaxMode ||
+		cookie.Path != "/" ||
+		cookie.MaxAge != 86400 ||
+		cookie.Expires.IsZero() {
+		t.Fatalf("unexpected session cookie attributes: %+v", cookie)
 	}
 }

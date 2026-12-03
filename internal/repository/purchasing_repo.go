@@ -312,7 +312,7 @@ func (r *PurchasingRepository) CreatePurchaseOrder(ctx context.Context, po *doma
 			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
 			po.TotalAmount += po.Items[i].Subtotal
 		}
-		number, err := db.NextDocumentNumber(ctx, tx, "PO", db.NowWIB(), 4)
+		number, err := db.NextDocumentNumber(ctx, tx, "PO", db.NowWIB())
 		if err != nil {
 			return err
 		}
@@ -607,7 +607,7 @@ func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64
 			return fmt.Errorf("Purchase Order sudah Completed")
 		}
 
-		number, err := db.NextDocumentNumber(ctx, tx, "RN", db.NowWIB(), 4)
+		number, err := db.NextDocumentNumber(ctx, tx, "RN", db.NowWIB())
 		if err != nil {
 			return err
 		}
@@ -625,15 +625,26 @@ func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64
 			return err
 		}
 
+		type receiveItem struct {
+			poItemID     int64
+			productID    int64
+			goodQty      int
+			defectiveQty int
+			notes        string
+		}
+		var receiveItems []receiveItem
+		requestedByPOItem := make(map[int64]int)
+		var productIDs []int64
 		for i := range items {
-			item := &items[i]
+			item := items[i]
 			if item.GoodQty < 0 || item.DefectiveQty < 0 {
 				return fmt.Errorf("qty tidak boleh negatif")
 			}
 			if item.GoodQty+item.DefectiveQty <= 0 {
 				continue
 			}
-			var receivedGood, receivedDefective, qty, productID int
+			var receivedGood, receivedDefective, qty int
+			var productID int64
 			err := tx.QueryRow(ctx, `
 				SELECT received_good_qty,received_defective_qty,qty,product_id
 				FROM cdt.purchase_order_items WHERE id=$1 AND po_id=$2 FOR UPDATE`,
@@ -644,41 +655,43 @@ func (r *PurchasingRepository) CreateReceiveNote(ctx context.Context, poID int64
 			if err != nil {
 				return err
 			}
-			receivedTotal := item.GoodQty + item.DefectiveQty
+			receivedTotal := item.GoodQty + item.DefectiveQty + requestedByPOItem[item.POItemID]
 			if receivedTotal > qty-receivedGood-receivedDefective {
 				return fmt.Errorf("qty penerimaan melebihi sisa PO untuk produk ID %d", productID)
 			}
-
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO cdt.warehouse_stocks (product_id,good_qty,defective_qty,reserved_qty)
-				VALUES ($1,0,0,0) ON CONFLICT (product_id) DO NOTHING`, productID); err != nil {
-				return err
-			}
-			var goodStock, defectiveStock, reservedStock int
-			if err := tx.QueryRow(ctx, `
-				SELECT good_qty,defective_qty,reserved_qty FROM cdt.warehouse_stocks
-				WHERE product_id=$1 FOR UPDATE`, productID).Scan(&goodStock, &defectiveStock, &reservedStock); err != nil {
-				return err
-			}
+			requestedByPOItem[item.POItemID] += item.GoodQty + item.DefectiveQty
+			productIDs = append(productIDs, productID)
+			receiveItems = append(receiveItems, receiveItem{
+				poItemID: item.POItemID, productID: productID, goodQty: item.GoodQty,
+				defectiveQty: item.DefectiveQty, notes: item.Notes,
+			})
+		}
+		if err := ensureWarehouseStockRows(ctx, tx, productIDs); err != nil {
+			return err
+		}
+		if _, err := lockWarehouseStocks(ctx, tx, productIDs); err != nil {
+			return err
+		}
+		for _, item := range receiveItems {
 			if _, err := tx.Exec(ctx, `
 				UPDATE cdt.warehouse_stocks SET good_qty=good_qty+$1,defective_qty=defective_qty+$2,updated_at=NOW()
-				WHERE product_id=$3`, item.GoodQty, item.DefectiveQty, productID); err != nil {
+				WHERE product_id=$3`, item.goodQty, item.defectiveQty, item.productID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
 				UPDATE cdt.purchase_order_items SET received_good_qty=received_good_qty+$1,received_defective_qty=received_defective_qty+$2
-				WHERE id=$3`, item.GoodQty, item.DefectiveQty, item.POItemID); err != nil {
+				WHERE id=$3`, item.goodQty, item.defectiveQty, item.poItemID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO cdt.receive_note_items (rn_id,po_item_id,product_id,good_qty,defective_qty,notes)
-				VALUES ($1,$2,$3,$4,$5,$6)`, rn.ID, item.POItemID, productID, item.GoodQty, item.DefectiveQty, item.Notes); err != nil {
+				VALUES ($1,$2,$3,$4,$5,$6)`, rn.ID, item.poItemID, item.productID, item.goodQty, item.defectiveQty, item.notes); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO cdt.stock_movements (product_id,ref_type,ref_id,good_delta,defective_delta,reserved_delta,notes,created_by)
 				VALUES ($1,'RN',$2,$3,$4,0,$5,$6)`,
-				productID, rn.ID, item.GoodQty, item.DefectiveQty, fmt.Sprintf("Receive Note %s", rn.RNNumber), actorID); err != nil {
+				item.productID, rn.ID, item.goodQty, item.defectiveQty, fmt.Sprintf("Receive Note %s", rn.RNNumber), actorID); err != nil {
 				return err
 			}
 		}
@@ -735,6 +748,9 @@ func (r *PurchasingRepository) CancelReceiveNote(ctx context.Context, id int64, 
 		if rnStatus == "Cancelled" {
 			return fmt.Errorf("Receive Note sudah dibatalkan")
 		}
+		if err := tx.QueryRow(ctx, `SELECT id FROM cdt.purchase_orders WHERE id=$1 FOR UPDATE`, poID).Scan(&poID); err != nil {
+			return fmt.Errorf("lock Purchase Order for receive-note cancellation: %w", err)
+		}
 		rows, err := tx.Query(ctx, `
 			SELECT i.po_item_id,i.product_id,i.good_qty,i.defective_qty
 			FROM cdt.receive_note_items i WHERE i.rn_id=$1`, id)
@@ -742,35 +758,74 @@ func (r *PurchasingRepository) CancelReceiveNote(ctx context.Context, id int64, 
 			return err
 		}
 		defer rows.Close()
-		type reverseItem struct{ poItemID, productID, goodQty, defectiveQty int }
+		type reverseItem struct {
+			poItemID     int64
+			productID    int64
+			goodQty      int
+			defectiveQty int
+		}
+		type receiveTotals struct {
+			good      int
+			defective int
+		}
 		var reversals []reverseItem
+		var productIDs []int64
+		neededByProduct := make(map[int64]receiveTotals)
+		neededByPOItem := make(map[int64]receiveTotals)
 		for rows.Next() {
 			var v reverseItem
 			if err := rows.Scan(&v.poItemID, &v.productID, &v.goodQty, &v.defectiveQty); err != nil {
 				return err
 			}
 			reversals = append(reversals, v)
+			productIDs = append(productIDs, v.productID)
+			productTotals := neededByProduct[v.productID]
+			productTotals.good += v.goodQty
+			productTotals.defective += v.defectiveQty
+			neededByProduct[v.productID] = productTotals
+			poItemTotals := neededByPOItem[v.poItemID]
+			poItemTotals.good += v.goodQty
+			poItemTotals.defective += v.defectiveQty
+			neededByPOItem[v.poItemID] = poItemTotals
 		}
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		for _, v := range reversals {
-			if v.goodQty > 0 {
-				var good, reserved int
-				if err := tx.QueryRow(ctx, `SELECT good_qty,reserved_qty FROM cdt.warehouse_stocks WHERE product_id=$1 FOR UPDATE`, v.productID).Scan(&good, &reserved); err != nil {
-					return err
-				}
-				if good-reserved < v.goodQty {
-					return fmt.Errorf("stock tersedia tidak cukup untuk membatalkan RN pada produk ID %d", v.productID)
-				}
+
+		stocks, err := lockWarehouseStocks(ctx, tx, productIDs)
+		if err != nil {
+			return err
+		}
+		for _, productID := range sortedUniqueIDs(productIDs) {
+			needed := neededByProduct[productID]
+			if err := validateReceiveNoteCancellationStock(productID, stocks[productID], needed.good, needed.defective); err != nil {
+				return err
+			}
+		}
+
+		poItemIDs := make([]int64, 0, len(neededByPOItem))
+		for poItemID := range neededByPOItem {
+			poItemIDs = append(poItemIDs, poItemID)
+		}
+		for _, poItemID := range sortedUniqueIDs(poItemIDs) {
+			var receivedGood, receivedDefective int
+			if err := tx.QueryRow(ctx, `
+				SELECT received_good_qty,received_defective_qty
+				FROM cdt.purchase_order_items
+				WHERE id=$1 AND po_id=$2 FOR UPDATE`, poItemID, poID).Scan(&receivedGood, &receivedDefective); err != nil {
+				return fmt.Errorf("lock Purchase Order item for receive-note cancellation: %w", err)
+			}
+			needed := neededByPOItem[poItemID]
+			if receivedGood < needed.good || receivedDefective < needed.defective {
+				return fmt.Errorf("qty penerimaan PO tidak cukup untuk membatalkan RN pada item PO ID %d", poItemID)
 			}
 		}
 		for _, v := range reversals {
-			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET good_qty=good_qty-$1,defective_qty=GREATEST(defective_qty-$2,0),updated_at=NOW() WHERE product_id=$3`,
+			if _, err := tx.Exec(ctx, `UPDATE cdt.warehouse_stocks SET good_qty=good_qty-$1,defective_qty=defective_qty-$2,updated_at=NOW() WHERE product_id=$3`,
 				v.goodQty, v.defectiveQty, v.productID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `UPDATE cdt.purchase_order_items SET received_good_qty=GREATEST(received_good_qty-$1,0),received_defective_qty=GREATEST(received_defective_qty-$2,0) WHERE id=$3`,
+			if _, err := tx.Exec(ctx, `UPDATE cdt.purchase_order_items SET received_good_qty=received_good_qty-$1,received_defective_qty=received_defective_qty-$2 WHERE id=$3`,
 				v.goodQty, v.defectiveQty, v.poItemID); err != nil {
 				return err
 			}

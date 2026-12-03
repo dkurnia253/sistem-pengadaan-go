@@ -9,6 +9,7 @@
 <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
   <div class="p-5">
     <form method="post" action="/master/products/{{.Product.ID}}/update">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
       <div class="grid grid-cols-1 gap-3 md:grid-cols-12 gap-3">
         <div class="col-span-full md:col-span-6">
           <label class="block text-sm font-medium text-slate-700">Kode Produk</label>

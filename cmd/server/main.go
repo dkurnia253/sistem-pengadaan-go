@@ -59,7 +59,7 @@ func main() {
 		log.Fatalf("init renderer: %v", err)
 	}
 
-	authMW := middleware.NewAuthMiddleware(authSvc, cfg.IsProduction())
+	authMW := middleware.NewAuthMiddleware(authSvc, cfg.SessionCookieSecure)
 	authH := handler.NewAuthHandler(authSvc, authMW, renderer, milestone5Svc)
 	profileH := handler.NewProfileHandler(authSvc, renderer)
 	aclH := handler.NewACLHandler(aclSvc, renderer)
@@ -81,7 +81,8 @@ func main() {
 
 	// Public auth routes
 	mux.HandleFunc("GET /login", authH.ShowLogin)
-	mux.HandleFunc("POST /login", authH.Login)
+	loginLimiter := middleware.NewLoginRateLimiter(cfg.LoginRateLimitMax, cfg.LoginRateLimitWindow)
+	mux.Handle("POST /login", loginLimiter.Middleware(http.HandlerFunc(authH.Login)))
 	mux.HandleFunc("POST /logout", authH.Logout)
 
 	// Authenticated routes
@@ -107,7 +108,7 @@ func main() {
 	mux.Handle("GET /admin/roles", requirePerm("master_role", "read", aclH.ListRolesManagement))
 	mux.Handle("POST /admin/roles", requirePerm("master_role", "create", aclH.CreateRole))
 	mux.Handle("POST /admin/roles/{id}/update", requirePerm("master_role", "update", aclH.UpdateRole))
-	mux.Handle("POST /admin/roles/{id}/{action}", requirePerm("master_role", "cancel", aclH.SetRoleActive))
+	mux.Handle("POST /admin/roles/{id}/{action}", requirePerm("master_role", "update", aclH.SetRoleActive))
 	mux.Handle("GET /acl/roles", requirePerm("master_role", "read", aclH.RolePermissions))
 	mux.Handle("POST /acl/roles", requirePerm("master_role", "update", aclH.SaveRolePermissions))
 	mux.Handle("GET /acl/users/{id}/overrides", superOnly(aclH.UserOverrides))
@@ -125,8 +126,8 @@ func main() {
 	mux.Handle("POST /master/vendors", requirePerm("master_vendor", "create", masterH.CreateVendor))
 	mux.Handle("GET /master/vendors/{id}/edit", requirePerm("master_vendor", "update", masterH.ShowEditVendor))
 	mux.Handle("POST /master/vendors/{id}/update", requirePerm("master_vendor", "update", masterH.UpdateVendor))
-	mux.Handle("POST /master/vendors/{id}/activate", requirePerm("master_vendor", "cancel", masterH.ToggleVendor))
-	mux.Handle("POST /master/vendors/{id}/deactivate", requirePerm("master_vendor", "cancel", masterH.ToggleVendor))
+	mux.Handle("POST /master/vendors/{id}/activate", requirePerm("master_vendor", "update", masterH.ToggleVendor))
+	mux.Handle("POST /master/vendors/{id}/deactivate", requirePerm("master_vendor", "update", masterH.ToggleVendor))
 	mux.Handle("POST /master/vendors/{id}/delete", requirePerm("master_vendor", "delete", masterH.DeleteVendor))
 
 	// Master Customer
@@ -134,8 +135,8 @@ func main() {
 	mux.Handle("POST /master/customers", requirePerm("master_customer", "create", masterH.CreateCustomer))
 	mux.Handle("GET /master/customers/{id}/edit", requirePerm("master_customer", "update", masterH.ShowEditCustomer))
 	mux.Handle("POST /master/customers/{id}/update", requirePerm("master_customer", "update", masterH.UpdateCustomer))
-	mux.Handle("POST /master/customers/{id}/activate", requirePerm("master_customer", "cancel", masterH.ToggleCustomer))
-	mux.Handle("POST /master/customers/{id}/deactivate", requirePerm("master_customer", "cancel", masterH.ToggleCustomer))
+	mux.Handle("POST /master/customers/{id}/activate", requirePerm("master_customer", "update", masterH.ToggleCustomer))
+	mux.Handle("POST /master/customers/{id}/deactivate", requirePerm("master_customer", "update", masterH.ToggleCustomer))
 	mux.Handle("POST /master/customers/{id}/delete", requirePerm("master_customer", "delete", masterH.DeleteCustomer))
 
 	// Master Produk
@@ -143,13 +144,13 @@ func main() {
 	mux.Handle("POST /master/products", requirePerm("master_product", "create", masterH.CreateProduct))
 	mux.Handle("GET /master/products/{id}/edit", requirePerm("master_product", "update", masterH.ShowEditProduct))
 	mux.Handle("POST /master/products/{id}/update", requirePerm("master_product", "update", masterH.UpdateProduct))
-	mux.Handle("POST /master/products/{id}/activate", requirePerm("master_product", "cancel", masterH.ToggleProduct))
-	mux.Handle("POST /master/products/{id}/deactivate", requirePerm("master_product", "cancel", masterH.ToggleProduct))
+	mux.Handle("POST /master/products/{id}/activate", requirePerm("master_product", "update", masterH.ToggleProduct))
+	mux.Handle("POST /master/products/{id}/deactivate", requirePerm("master_product", "update", masterH.ToggleProduct))
 	mux.Handle("POST /master/products/{id}/delete", requirePerm("master_product", "delete", masterH.DeleteProduct))
 
 	// Master Harga
 	mux.Handle("GET /master/prices", requirePerm("master_price", "read", masterH.ListProductPrices))
-	mux.Handle("POST /master/prices", requirePerm("master_price", "create", masterH.SaveProductPrice))
+	mux.Handle("POST /master/prices", requireAnyPerm("master_price", []string{"create", "update"}, masterH.SaveProductPrice))
 	mux.Handle("POST /master/prices/{product_id}/delete", requirePerm("master_price", "delete", masterH.DeleteProductPrice))
 
 	// Purchase Order
@@ -218,8 +219,10 @@ func main() {
 	_ = auth
 
 	srv := &http.Server{
-		Addr:              ":" + cfg.AppPort,
-		Handler:           middleware.RequestLogger(mux),
+		Addr: ":" + cfg.AppPort,
+		Handler: middleware.RequestLogger(middleware.SecurityHeaders(
+			middleware.CSRFProtection(cfg.AppPublicOrigin, cfg.SessionCookieSecure, mux),
+		)),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

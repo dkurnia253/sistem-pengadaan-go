@@ -329,7 +329,7 @@ func (r *Milestone5Repository) CreateInvoice(ctx context.Context, soID int64, da
 			return fmt.Errorf("invoice untuk SO ini sudah ada")
 		}
 
-		number, err := db.NextDocumentNumber(ctx, tx, "INV", db.NowWIB(), 3)
+		number, err := db.NextDocumentNumber(ctx, tx, "INV", db.NowWIB())
 		if err != nil {
 			return err
 		}

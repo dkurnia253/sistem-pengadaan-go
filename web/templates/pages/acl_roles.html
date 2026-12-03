@@ -11,7 +11,7 @@
   <div class="p-5 py-2">
     <form method="get" action="/acl/roles" class="flex items-center gap-2">
       <label class="block text-sm font-medium text-slate-700 mb-0 font-semibold">Pilih Role:</label>
-      <select name="role_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 w-full" onchange="this.form.submit()">
+      <select name="role_id" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100 w-full" data-onchange="submit-form">
         {{range .Roles}}
         <option value="{{.ID}}" {{if eq .ID $.SelectedRoleID}}selected{{end}}>{{.Name}} ({{.Code}})</option>
         {{end}}
@@ -21,6 +21,7 @@
 </div>
 
 <form method="post" action="/acl/roles">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
   <input type="hidden" name="role_id" value="{{.SelectedRoleID}}">
   <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm">
     <div class="max-w-full overflow-x-auto overscroll-x-contain">

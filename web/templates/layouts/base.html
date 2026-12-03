@@ -4,8 +4,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{$.CSRFToken}}">
   <title>{{.Title}} — Sistem Pengadaan</title>
-  <script>
+  <script nonce="{{$.CSPNonce}}">
     window.tailwind = window.tailwind || {};
     window.tailwind.config = {
       theme: {
@@ -145,6 +146,7 @@
           </div>
           <a href="/profile" class="block min-h-10 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">User Profile</a>
           <form method="post" action="/logout">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
             <button type="submit" class="block min-h-10 w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50">Logout</button>
           </form>
         </div>
@@ -170,6 +172,7 @@
 </div>
 <dialog id="reasonDialog" class="reason-dialog" aria-labelledby="reasonDialogTitle" aria-describedby="reasonDialogDescription">
   <form id="reasonForm" method="post" class="rounded-2xl border border-slate-200 bg-white shadow-2xl">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
     <div class="p-5 sm:p-6">
       <h2 id="reasonDialogTitle" class="text-lg font-semibold text-slate-900">Alasan diperlukan</h2>
       <p id="reasonDialogDescription" class="mt-1 text-sm leading-6 text-slate-600">Tuliskan alasan sebelum melanjutkan.</p>

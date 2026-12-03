@@ -5,6 +5,7 @@
 </div>
 {{if canCreate "master_role"}}
 <form method="post" action="/admin/roles" class="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
   <h2 class="font-semibold text-slate-900">Tambah Role</h2>
   <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
     <div><label for="roleCode" class="mb-1 block text-sm font-medium text-slate-700">Kode Role</label><input id="roleCode" name="code" maxlength="50" pattern="[A-Z][A-Z0-9_]{0,49}" required autocomplete="off" class="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm uppercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"></div>
@@ -30,8 +31,10 @@
           </td>
           <td><span class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold {{if .IsActive}}bg-emerald-100 text-emerald-900{{else}}bg-slate-100 text-slate-700{{end}}">{{if .IsActive}}Aktif{{else}}Nonaktif{{end}}</span></td>
           <td class="whitespace-nowrap">
-            {{if canUpdate "master_role"}}<form id="roleUpdate{{.ID}}" method="post" action="/admin/roles/{{.ID}}/update"></form><button type="submit" form="roleUpdate{{.ID}}" class="inline-flex min-h-10 items-center rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800">Simpan</button>{{end}}
-            {{if canCancel "master_role"}}<form method="post" action="/admin/roles/{{.ID}}/{{if .IsActive}}deactivate{{else}}activate{{end}}" class="inline" data-confirm-message="Ubah status role {{.Code}}?"><button type="submit" class="ml-1 inline-flex min-h-10 items-center rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">{{if .IsActive}}Nonaktifkan{{else}}Aktifkan{{end}}</button></form>{{end}}
+            {{if canUpdate "master_role"}}<form id="roleUpdate{{.ID}}" method="post" action="/admin/roles/{{.ID}}/update">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}"></form><button type="submit" form="roleUpdate{{.ID}}" class="inline-flex min-h-10 items-center rounded-lg bg-blue-700 px-3 py-2 text-xs font-semibold text-white hover:bg-blue-800">Simpan</button>{{end}}
+            {{if canCancel "master_role"}}<form method="post" action="/admin/roles/{{.ID}}/{{if .IsActive}}deactivate{{else}}activate{{end}}" class="inline" data-confirm-message="Ubah status role {{.Code}}?">
+<input type="hidden" name="_csrf" value="{{$.CSRFToken}}"><button type="submit" class="ml-1 inline-flex min-h-10 items-center rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">{{if .IsActive}}Nonaktifkan{{else}}Aktifkan{{end}}</button></form>{{end}}
             {{if canRead "master_role"}}<a href="/acl/roles?role_id={{.ID}}" class="ml-1 inline-flex min-h-10 items-center rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">Atur Izin</a>{{end}}
           </td>
         </tr>

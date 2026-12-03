@@ -21,6 +21,8 @@ type PageData struct {
 	ActiveMenu   string
 	User         *domain.User
 	Perms        map[string]domain.PermissionSet
+	CSRFToken    string
+	CSPNonce     string
 	FlashSuccess string
 	FlashError   string
 	Data         any
@@ -94,9 +96,18 @@ func NewRenderer() (*Renderer, error) {
 	return &Renderer{pages: pages, login: loginTmpl}, nil
 }
 
-func (r *Renderer) RenderLogin(w http.ResponseWriter, data any) {
+func (r *Renderer) RenderLogin(w http.ResponseWriter, req *http.Request, status int, data map[string]any) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := r.login.Execute(w, data); err != nil {
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	payload := map[string]any{
+		"CSRFToken": middleware.CurrentCSRFToken(req),
+		"CSPNonce":  middleware.CurrentCSPNonce(req),
+	}
+	for key, value := range data {
+		payload[key] = value
+	}
+	if err := r.login.Execute(w, payload); err != nil {
 		http.Error(w, "render error", http.StatusInternalServerError)
 	}
 }
@@ -123,6 +134,8 @@ func (r *Renderer) RenderPage(w http.ResponseWriter, req *http.Request, pageName
 		ActiveMenu:   activeMenu,
 		User:         user,
 		Perms:        perms,
+		CSRFToken:    middleware.CurrentCSRFToken(req),
+		CSPNonce:     middleware.CurrentCSPNonce(req),
 		FlashSuccess: req.URL.Query().Get("success"),
 		FlashError:   req.URL.Query().Get("error"),
 		Data:         extra,
@@ -146,6 +159,8 @@ func buildTemplatePayload(pd PageData, extra any) map[string]any {
 		"DisplayName":     displayName(pd.User),
 		"DisplayInitials": displayInitials(displayName(pd.User)),
 		"Perms":           pd.Perms,
+		"CSRFToken":       pd.CSRFToken,
+		"CSPNonce":        pd.CSPNonce,
 		"FlashSuccess":    pd.FlashSuccess,
 		"FlashError":      pd.FlashError,
 	}

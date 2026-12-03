@@ -3,14 +3,21 @@ package config
 import (
 	"bufio"
 	"fmt"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Config holds application runtime settings without exposing secret values in logs.
 type Config struct {
 	AppEnv               string
 	AppPort              string
+	AppPublicOrigin      string
+	SessionCookieSecure  bool
+	LoginRateLimitMax    int
+	LoginRateLimitWindow time.Duration
 	DatabaseURL          string
 	MigrationDatabaseURL string
 	SeedSuperadminUser   string
@@ -35,10 +42,37 @@ func Load(requireMigrationURL bool) (*Config, error) {
 	cfg := &Config{
 		AppEnv:               getEnvOrDefault("APP_ENV", "development"),
 		AppPort:              getEnvOrDefault("APP_PORT", "8080"),
+		AppPublicOrigin:      strings.TrimSpace(os.Getenv("APP_PUBLIC_ORIGIN")),
 		DatabaseURL:          strings.TrimSpace(os.Getenv("DATABASE_URL")),
 		MigrationDatabaseURL: strings.TrimSpace(os.Getenv("MIGRATION_DATABASE_URL")),
 		SeedSuperadminUser:   strings.TrimSpace(os.Getenv("SEED_SUPERADMIN_USER")),
 		seedSuperadminPass:   strings.TrimSpace(os.Getenv("SEED_SUPERADMIN_PASS")),
+	}
+
+	var err error
+	cfg.AppPublicOrigin, err = normalizeOrigin(cfg.AppPublicOrigin)
+	if err != nil {
+		return nil, fmt.Errorf("APP_PUBLIC_ORIGIN must be an http(s) origin without a path")
+	}
+	if !requireMigrationURL && cfg.IsProduction() && cfg.AppPublicOrigin == "" {
+		return nil, fmt.Errorf("APP_PUBLIC_ORIGIN is required in production")
+	}
+
+	cfg.SessionCookieSecure, err = parseBoolEnv("SESSION_COOKIE_SECURE", cfg.IsProduction())
+	if err != nil {
+		return nil, err
+	}
+	if cfg.IsProduction() && !cfg.SessionCookieSecure {
+		return nil, fmt.Errorf("SESSION_COOKIE_SECURE must be true in production")
+	}
+
+	cfg.LoginRateLimitMax, err = parseIntEnv("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", 5)
+	if err != nil || cfg.LoginRateLimitMax < 1 {
+		return nil, fmt.Errorf("LOGIN_RATE_LIMIT_MAX_ATTEMPTS must be a positive integer")
+	}
+	cfg.LoginRateLimitWindow, err = parseDurationEnv("LOGIN_RATE_LIMIT_WINDOW", 15*time.Minute)
+	if err != nil || cfg.LoginRateLimitWindow <= 0 {
+		return nil, fmt.Errorf("LOGIN_RATE_LIMIT_WINDOW must be a positive duration")
 	}
 
 	if requireMigrationURL {
@@ -67,6 +101,56 @@ func getEnvOrDefault(key, fallback string) string {
 		return val
 	}
 	return fallback
+}
+
+func normalizeOrigin(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || parsed.User != nil ||
+		(parsed.Scheme != "http" && parsed.Scheme != "https") ||
+		(parsed.Path != "" && parsed.Path != "/") ||
+		parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", fmt.Errorf("invalid origin")
+	}
+	return strings.ToLower(parsed.Scheme) + "://" + strings.ToLower(parsed.Host), nil
+}
+
+func parseBoolEnv(key string, fallback bool) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s must be true or false", key)
+	}
+	return value, nil
+}
+
+func parseIntEnv(key string, fallback int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a positive integer", key)
+	}
+	return value, nil
+}
+
+func parseDurationEnv(key string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	value, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be a positive duration", key)
+	}
+	return value, nil
 }
 
 func loadDotEnv(path string) error {
