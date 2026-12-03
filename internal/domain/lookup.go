@@ -1,8 +1,10 @@
 package domain
 
+import "github.com/shopspring/decimal"
+
 type LookupOption struct {
-	ID        int64   `json:"id"`
-	Label     string  `json:"label"`
-	SellPrice float64 `json:"sell_price"`
-	BuyPrice  float64 `json:"buy_price"`
+	ID        int64           `json:"id"`
+	Label     string          `json:"label"`
+	SellPrice decimal.Decimal `json:"sell_price"`
+	BuyPrice  decimal.Decimal `json:"buy_price"`
 }

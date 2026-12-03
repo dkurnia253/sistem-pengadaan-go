@@ -50,12 +50,6 @@
   document.addEventListener("input", (event) => runDelegatedAction(event, "data-oninput"));
   document.addEventListener("click", (event) => runDelegatedAction(event, "data-onclick"));
 
-  const rupiahNumber = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
-  window.formatIDR = (amount) => {
-    const rounded = Math.round(Number(amount) || 0);
-    return `${rounded < 0 ? "-" : ""}Rp ${rupiahNumber.format(Math.abs(rounded))}`;
-  };
-
   function positionComboListbox(input, listbox) {
     const bounds = input.getBoundingClientRect();
     const width = Math.min(bounds.width, window.innerWidth - 16);
@@ -72,9 +66,9 @@
   const comparisonChart = document.getElementById("dashboardComparisonChart");
   if (comparisonChart) {
     const values = [
-      { label: "PO Approved", value: Number(comparisonChart.dataset.po), color: "#475569" },
-      { label: "Invoice bruto", value: Number(comparisonChart.dataset.gross), color: "#1d4ed8" },
-      { label: "Net invoice", value: Number(comparisonChart.dataset.net), color: "#047857" },
+      { label: "PO Approved", value: Number(comparisonChart.dataset.po), raw: comparisonChart.dataset.po, color: "#475569" },
+      { label: "Invoice bruto", value: Number(comparisonChart.dataset.gross), raw: comparisonChart.dataset.gross, color: "#1d4ed8" },
+      { label: "Net invoice", value: Number(comparisonChart.dataset.net), raw: comparisonChart.dataset.net, color: "#047857" },
     ];
     const bars = comparisonChart.querySelector("[data-comparison-bars]");
     const chartDescription = comparisonChart.querySelector("#profitChartDescription");
@@ -103,7 +97,7 @@
       bars.appendChild(label);
     });
 
-    chartDescription.textContent = values.map((entry) => `${entry.label}: ${window.formatIDR(entry.value)}`).join(". ");
+    chartDescription.textContent = values.map((entry) => `${entry.label}: ${window.formatIDR(entry.raw)}`).join(". ");
     const chartDetails = document.createElement("dl");
     chartDetails.className = "mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3";
     values.forEach((entry) => {
@@ -114,7 +108,7 @@
       label.textContent = entry.label;
       const value = document.createElement("dd");
       value.className = "font-semibold tabular-nums text-slate-900";
-      value.textContent = window.formatIDR(entry.value);
+      value.textContent = window.formatIDR(entry.raw);
       row.append(label, value);
       chartDetails.appendChild(row);
     });
@@ -127,7 +121,9 @@
       .map((row) => ({
         month: row.dataset.month,
         salesOrder: Number(row.dataset.salesOrder) || 0,
+        salesOrderRaw: row.dataset.salesOrder,
         invoice: Number(row.dataset.invoice) || 0,
+        invoiceRaw: row.dataset.invoice,
       }))
       .reverse();
     const bars = monthlySalesChart.querySelector("[data-monthly-sales-bars]");
@@ -153,8 +149,8 @@
         const group = document.createElementNS(svgNS, "g");
         const center = 36 + step * (index + 0.5);
         const items = [
-          { label: "Sales Order", value: month.salesOrder, offset: -10, color: "#1d4ed8" },
-          { label: "Invoice Terbit", value: month.invoice, offset: 10, color: "#047857" },
+          { label: "Sales Order", value: month.salesOrder, raw: month.salesOrderRaw, offset: -10, color: "#1d4ed8" },
+          { label: "Invoice Terbit", value: month.invoice, raw: month.invoiceRaw, offset: 10, color: "#047857" },
         ];
         items.forEach((item) => {
           const height = item.value > 0 ? Math.max(2, item.value / maximum * (baseline - top)) : 0;
@@ -166,7 +162,7 @@
           rect.setAttribute("rx", "3");
           rect.setAttribute("fill", item.color);
           const title = document.createElementNS(svgNS, "title");
-          title.textContent = `${month.month} — ${item.label}: ${window.formatIDR(item.value)}`;
+          title.textContent = `${month.month} — ${item.label}: ${window.formatIDR(item.raw)}`;
           rect.appendChild(title);
           group.appendChild(rect);
         });
@@ -189,11 +185,13 @@
       .map((row) => ({
         name: row.dataset.productName,
         value: Number(row.dataset.productRevenue) || 0,
+        cents: window.parseMoneyCents(row.dataset.productRevenue) || 0n,
       }));
+    const totalCents = window.parseMoneyCents(productSalesChart.dataset.total) || 0n;
     const total = Math.max(0, Number(productSalesChart.dataset.total) || 0);
-    const rankedTotal = products.reduce((sum, product) => sum + product.value, 0);
-    const otherSales = Math.max(0, total - rankedTotal);
-    if (otherSales > 0) products.push({ name: "Lainnya", value: otherSales });
+    const rankedCents = products.reduce((sum, product) => sum + product.cents, 0n);
+    const otherCents = totalCents > rankedCents ? totalCents - rankedCents : 0n;
+    if (otherCents > 0n) products.push({ name: "Lainnya", value: Number(otherCents) / 100, cents: otherCents });
 
     const slices = productSalesChart.querySelector("[data-product-sales-slices]");
     const circumference = 2 * Math.PI * 72;
@@ -214,7 +212,7 @@
         circle.setAttribute("stroke-dashoffset", String(-offset));
         circle.setAttribute("aria-hidden", "true");
         const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-        title.textContent = `${product.name}: ${window.formatIDR(product.value)}`;
+        title.textContent = `${product.name}: ${window.formatIDRCents(product.cents)}`;
         circle.appendChild(title);
         slices.appendChild(circle);
         offset += length;
@@ -475,8 +473,8 @@
         } else {
           option.textContent = item.label;
         }
-        if (item.sell_price !== undefined) option.dataset.price = item.sell_price;
-        if (item.buy_price !== undefined) option.dataset.buy = item.buy_price;
+        if (item.sell_price !== undefined) option.dataset.price = item.sell_price_exact || item.sell_price;
+        if (item.buy_price !== undefined) option.dataset.buy = item.buy_price_exact || item.buy_price;
         select.value = String(item.id);
         input.value = option.textContent.trim();
         input.setCustomValidity("");

@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/shopspring/decimal"
+
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 	"sistem-pengadaan-go/internal/repository"
 )
 
@@ -55,10 +58,10 @@ func ValidatePurchaseItems(items []domain.PurchaseOrderItem) error {
 			return ErrDuplicatePOItem
 		}
 		seen[item.ProductID] = true
-		if item.Qty <= 0 {
+		if item.Qty <= 0 || item.Qty > 1<<31-1 {
 			return ErrInvalidPOQty
 		}
-		if item.UnitBuyPrice < 0 {
+		if item.UnitBuyPrice.IsNegative() || !financial.FitsNumeric18_2(item.UnitBuyPrice) {
 			return ErrInvalidPrice
 		}
 	}
@@ -88,22 +91,26 @@ func CalculateReceiptStatus(items []domain.PurchaseOrderItem) string {
 }
 
 func ValidateReceiveItems(items []domain.ReceiveNoteItem) error {
-	total := 0
+	var total int64
 	for _, item := range items {
 		if item.POItemID <= 0 {
 			return ErrInvalidRNQty
 		}
-		if item.GoodQty < 0 || item.DefectiveQty < 0 {
+		if item.GoodQty < 0 || item.DefectiveQty < 0 ||
+			item.GoodQty > 1<<31-1 || item.DefectiveQty > 1<<31-1 {
+			return ErrInvalidRNQty
+		}
+		if item.GoodQty > (1<<31-1)-item.DefectiveQty {
 			return ErrInvalidRNQty
 		}
 		qty := item.GoodQty + item.DefectiveQty
-		if qty < 0 {
+		if qty > 1<<31-1 {
 			return ErrInvalidRNQty
 		}
 		if item.RemainingQty > 0 && qty > item.RemainingQty {
 			return fmt.Errorf("qty penerimaan melebihi sisa PO untuk produk ID %d", item.ProductID)
 		}
-		total += qty
+		total += int64(qty)
 	}
 	if total <= 0 {
 		return ErrInvalidRNQty
@@ -181,12 +188,18 @@ func (s *PurchasingService) CreatePurchaseOrder(ctx context.Context, po *domain.
 			return err
 		}
 	}
-	po.TotalAmount = 0
+	po.TotalAmount = decimal.Zero
 	if po.POType == "STOCK_INVENTORY" {
 		for i := range po.Items {
-			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
-			po.TotalAmount += po.Items[i].Subtotal
+			po.Items[i].Subtotal = financial.LineSubtotal(po.Items[i].Qty, po.Items[i].UnitBuyPrice)
+			if !financial.FitsNumeric18_2(po.Items[i].Subtotal) {
+				return ErrInvalidPrice
+			}
+			po.TotalAmount = po.TotalAmount.Add(po.Items[i].Subtotal)
 		}
+	}
+	if !financial.FitsNumeric18_2(po.TotalAmount) {
+		return ErrInvalidPrice
 	}
 	return s.repo.CreatePurchaseOrder(ctx, po, actorID)
 }
@@ -208,12 +221,18 @@ func (s *PurchasingService) UpdatePurchaseOrder(ctx context.Context, po *domain.
 			return err
 		}
 	}
-	po.TotalAmount = 0
+	po.TotalAmount = decimal.Zero
 	if po.POType == "STOCK_INVENTORY" {
 		for i := range po.Items {
-			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
-			po.TotalAmount += po.Items[i].Subtotal
+			po.Items[i].Subtotal = financial.LineSubtotal(po.Items[i].Qty, po.Items[i].UnitBuyPrice)
+			if !financial.FitsNumeric18_2(po.Items[i].Subtotal) {
+				return ErrInvalidPrice
+			}
+			po.TotalAmount = po.TotalAmount.Add(po.Items[i].Subtotal)
 		}
+	}
+	if !financial.FitsNumeric18_2(po.TotalAmount) {
+		return ErrInvalidPrice
 	}
 	return s.repo.UpdatePurchaseOrder(ctx, po, actorID)
 }

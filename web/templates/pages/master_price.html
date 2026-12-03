@@ -59,7 +59,7 @@
           <td class="whitespace-nowrap">{{.VendorCode}}</td>
           <td>{{.VendorName}}</td>
           <td class="whitespace-nowrap text-right tabular-nums">{{idr .BuyPrice}}</td>
-          <td class="text-right">{{printf "%.2f" .MarginPercent}}%</td>
+          <td class="text-right">{{fixed2 .MarginPercent}}%</td>
           <td class="whitespace-nowrap text-right font-semibold tabular-nums">{{idr .SellPrice}}</td>
           <td class="whitespace-nowrap">
             {{if canDelete "master_price"}}
@@ -81,10 +81,11 @@
 
 <script nonce="{{$.CSPNonce}}">
 function calcSell() {
-  var buy = parseFloat(document.getElementById('inpBuy').value) || 0;
-  var margin = parseFloat(document.getElementById('inpMargin').value) || 0;
-  var sell = buy + (buy * margin / 100);
-  document.getElementById('inpSell').value = sell.toLocaleString('id-ID', {minimumFractionDigits: 0, maximumFractionDigits: 0});
+  var buy = window.parseMoneyCents(document.getElementById('inpBuy').value);
+  var margin = window.parseMoneyCents(document.getElementById('inpMargin').value);
+  document.getElementById('inpSell').value = buy === null || margin === null || buy < 0n || margin < 0n
+    ? 'Periksa nilai'
+    : window.formatIDRCents(window.sellPriceCents(buy, margin));
 }
 calcSell();
 </script>

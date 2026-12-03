@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/shopspring/decimal"
+
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 	"sistem-pengadaan-go/internal/repository"
 )
 
@@ -14,7 +17,7 @@ var (
 	ErrEmptyName       = errors.New("nama tidak boleh kosong")
 	ErrVendorRequired  = errors.New("vendor wajib dipilih")
 	ErrProductRequired = errors.New("produk wajib dipilih")
-	ErrInvalidPrice    = errors.New("harga beli dan margin harus berupa angka non-negatif")
+	ErrInvalidPrice    = errors.New("nilai finansial harus non-negatif, maksimal dua desimal, dan dalam batas database")
 )
 
 // MasterService contains business logic for master data modules.
@@ -202,11 +205,12 @@ func (s *MasterService) GetProductPrice(ctx context.Context, productID int64) (*
 	return pp, nil
 }
 
-func (s *MasterService) SaveProductPrice(ctx context.Context, productID int64, buyPrice, marginPercent float64, actorID int64) (*domain.ProductPrice, error) {
+func (s *MasterService) SaveProductPrice(ctx context.Context, productID int64, buyPrice, marginPercent decimal.Decimal, actorID int64) (*domain.ProductPrice, error) {
 	if productID <= 0 {
 		return nil, ErrProductRequired
 	}
-	if buyPrice < 0 || marginPercent < 0 {
+	if buyPrice.IsNegative() || !financial.FitsNumeric18_2(buyPrice) ||
+		marginPercent.IsNegative() || !financial.FitsNumeric6_2(marginPercent) {
 		return nil, ErrInvalidPrice
 	}
 	pp := &domain.ProductPrice{
@@ -214,10 +218,19 @@ func (s *MasterService) SaveProductPrice(ctx context.Context, productID int64, b
 		BuyPrice:      buyPrice,
 		MarginPercent: marginPercent,
 	}
+	pp.SellPrice = calculateSellPrice(buyPrice, marginPercent)
+	if !financial.FitsNumeric18_2(pp.SellPrice) {
+		return nil, ErrInvalidPrice
+	}
 	if err := s.repo.UpsertProductPrice(ctx, pp, actorID); err != nil {
 		return nil, fmt.Errorf("save product price: %w", err)
 	}
 	return pp, nil
+}
+
+func calculateSellPrice(buyPrice, marginPercent decimal.Decimal) decimal.Decimal {
+	margin := buyPrice.Mul(marginPercent).DivRound(decimal.NewFromInt(100), 2)
+	return buyPrice.Add(margin).Round(2)
 }
 
 func (s *MasterService) DeleteProductPrice(ctx context.Context, productID int64) error {

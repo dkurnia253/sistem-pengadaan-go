@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 type SalesOrderOption struct {
 	ID       int64
@@ -16,15 +20,15 @@ type PurchaseProductOption struct {
 	VendorID    int64
 	VendorCode  string
 	VendorName  string
-	BuyPrice    float64
+	BuyPrice    decimal.Decimal
 }
 
 type PurchaseOrderItemOption struct {
-	ProductID    int64   `json:"product_id"`
-	ProductCode  string  `json:"product_code"`
-	ProductName  string  `json:"product_name"`
-	Qty          int     `json:"qty"`
-	UnitBuyPrice float64 `json:"unit_buy_price"`
+	ProductID    int64           `json:"product_id"`
+	ProductCode  string          `json:"product_code"`
+	ProductName  string          `json:"product_name"`
+	Qty          int             `json:"qty"`
+	UnitBuyPrice decimal.Decimal `json:"unit_buy_price"`
 }
 
 type PurchaseOrderItem struct {
@@ -38,31 +42,31 @@ type PurchaseOrderItem struct {
 	Qty               int
 	ReceivedGoodQty   int
 	ReceivedDefective int
-	UnitBuyPrice      float64
-	Subtotal          float64
+	UnitBuyPrice      decimal.Decimal
+	Subtotal          decimal.Decimal
 }
 
 type PurchaseOrder struct {
-	ID             int64
-	PONumber       string
-	PODate         time.Time
-	POType         string
-	SOID           int64
-	SONumber       string
-	VendorID       int64
-	VendorCode     string
-	VendorName     string
-	ApprovalStatus string
-	ReceiptStatus  string
-	TotalAmount    float64
-	CancelReason   string
+	ID              int64
+	PONumber        string
+	PODate          time.Time
+	POType          string
+	SOID            int64
+	SONumber        string
+	VendorID        int64
+	VendorCode      string
+	VendorName      string
+	ApprovalStatus  string
+	ReceiptStatus   string
+	TotalAmount     decimal.Decimal
+	CancelReason    string
 	RejectionReason string
-	Notes          string
-	ApprovedBy     int64
-	ApprovedAt     *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Items          []PurchaseOrderItem
+	Notes           string
+	ApprovedBy      int64
+	ApprovedAt      *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Items           []PurchaseOrderItem
 }
 
 type ReceiveNoteItem struct {

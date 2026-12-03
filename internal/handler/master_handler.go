@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 	"sistem-pengadaan-go/internal/middleware"
 	"sistem-pengadaan-go/internal/service"
 )
@@ -474,9 +475,9 @@ func (h *MasterHandler) SaveProductPrice(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	productID, _ := strconv.ParseInt(r.FormValue("product_id"), 10, 64)
-	buyPrice, err1 := strconv.ParseFloat(r.FormValue("buy_price"), 64)
-	margin, err2 := strconv.ParseFloat(r.FormValue("margin_percent"), 64)
-	if err1 != nil || err2 != nil || buyPrice < 0 || margin < 0 {
+	buyPrice, err1 := financial.ParseAmount(r.FormValue("buy_price"))
+	margin, err2 := financial.ParseAmount(r.FormValue("margin_percent"))
+	if err1 != nil || err2 != nil || buyPrice.IsNegative() || margin.IsNegative() {
 		redirectWithMsg(w, r, "/master/prices", "error", "Harga beli dan margin harus berupa angka non-negatif")
 		return
 	}
@@ -486,7 +487,7 @@ func (h *MasterHandler) SaveProductPrice(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	redirectWithMsg(w, r, "/master/prices", "success",
-		fmt.Sprintf("Harga produk %s berhasil disimpan (Jual: Rp %.0f)", pp.ProductCode, pp.SellPrice))
+		fmt.Sprintf("Harga produk %s berhasil disimpan (Jual: %s)", pp.ProductCode, formatIDR(pp.SellPrice)))
 }
 
 func (h *MasterHandler) DeleteProductPrice(w http.ResponseWriter, r *http.Request) {

@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 type DashboardFilter struct {
 	StartDate *time.Time
@@ -9,8 +13,8 @@ type DashboardFilter struct {
 
 type TaxSetting struct {
 	ID            int64
-	PPNRate       float64
-	PPh22Rate     float64
+	PPNRate       decimal.Decimal
+	PPh22Rate     decimal.Decimal
 	EffectiveDate time.Time
 	Description   string
 	IsActive      bool
@@ -22,7 +26,7 @@ type InvoiceOption struct {
 	ID       int64
 	SONumber string
 	Date     time.Time
-	Gross    float64
+	Gross    decimal.Decimal
 	Customer string
 	Items    []SalesOrderItem
 }
@@ -34,13 +38,13 @@ type Invoice struct {
 	SOID          int64
 	SONumber      string
 	TaxType       string
-	GrossAmount   float64
-	DPP           float64
-	PPNRate       float64
-	PPNAmount     float64
-	PPh22Rate     float64
-	PPh22Amount   float64
-	NetAmount     float64
+	GrossAmount   decimal.Decimal
+	DPP           decimal.Decimal
+	PPNRate       decimal.Decimal
+	PPNAmount     decimal.Decimal
+	PPh22Rate     decimal.Decimal
+	PPh22Amount   decimal.Decimal
+	NetAmount     decimal.Decimal
 	PaymentStatus string
 	PaidAt        *time.Time
 	Notes         string
@@ -53,27 +57,35 @@ type Invoice struct {
 	Company       *Company
 }
 
+type InvoiceTaxAmounts struct {
+	Gross       decimal.Decimal
+	DPP         decimal.Decimal
+	PPNAmount   decimal.Decimal
+	PPh22Amount decimal.Decimal
+	NetAmount   decimal.Decimal
+}
+
 type DashboardData struct {
-	ContractAmount     float64
-	IssuedAmount       float64
-	SettledAmount      float64
+	ContractAmount     decimal.Decimal
+	IssuedAmount       decimal.Decimal
+	SettledAmount      decimal.Decimal
 	PendingCount       int
-	PendingAmount      float64
+	PendingAmount      decimal.Decimal
 	SettledCount       int
 	OutstandingCount   int
-	OutstandingAmount  float64
-	TotalPOAmount      float64
-	NetInvoiceAmount   float64
-	ApprovedPOAmount   float64
-	SettledPOCost      float64
-	GrossProfit        float64
-	NetProfit          float64
-	GrossMargin        float64
-	NetMargin          float64
-	TotalProfit        float64
-	TotalMarginPercent float64
-	StockValuation     float64
-	ProductSalesTotal  float64
+	OutstandingAmount  decimal.Decimal
+	TotalPOAmount      decimal.Decimal
+	NetInvoiceAmount   decimal.Decimal
+	ApprovedPOAmount   decimal.Decimal
+	SettledPOCost      decimal.Decimal
+	GrossProfit        decimal.Decimal
+	NetProfit          decimal.Decimal
+	GrossMargin        decimal.Decimal
+	NetMargin          decimal.Decimal
+	TotalProfit        decimal.Decimal
+	TotalMarginPercent decimal.Decimal
+	StockValuation     decimal.Decimal
+	ProductSalesTotal  decimal.Decimal
 	Monthly            []DashboardMonth
 	Billing            []BillingStatus
 	TopProducts        []DashboardProduct
@@ -84,25 +96,25 @@ type DashboardProduct struct {
 	ProductCode string
 	ProductName string
 	Quantity    int64
-	Revenue     float64
+	Revenue     decimal.Decimal
 }
 
 type DashboardCustomer struct {
 	CustomerCode string
 	CustomerName string
 	OrderCount   int64
-	Revenue      float64
+	Revenue      decimal.Decimal
 }
 
 type DashboardMonth struct {
 	Month          string
-	ContractAmount float64
-	IssuedAmount   float64
-	SettledAmount  float64
+	ContractAmount decimal.Decimal
+	IssuedAmount   decimal.Decimal
+	SettledAmount  decimal.Decimal
 }
 
 type BillingStatus struct {
 	Status string
 	Count  int
-	Amount float64
+	Amount decimal.Decimal
 }

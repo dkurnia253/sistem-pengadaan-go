@@ -9,7 +9,7 @@ import (
 )
 
 func TestValidateSalesItems(t *testing.T) {
-	items := []domain.SalesOrderItem{{ProductID: 1, Qty: 5, UnitPrice: 100}, {ProductID: 1, Qty: 3, UnitPrice: 100}}
+	items := []domain.SalesOrderItem{{ProductID: 1, Qty: 5, UnitPrice: mustDecimal(t, "100")}, {ProductID: 1, Qty: 3, UnitPrice: mustDecimal(t, "100")}}
 	if err := ValidateSalesItems(items); err != ErrDuplicateSOItem {
 		t.Fatalf("expected duplicate SO item, got %v", err)
 	}
@@ -17,6 +17,47 @@ func TestValidateSalesItems(t *testing.T) {
 	items[1].Qty = 0
 	if err := ValidateSalesItems(items); err != ErrInvalidSOQty {
 		t.Fatalf("expected invalid SO qty, got %v", err)
+	}
+}
+
+func TestCalculateSalesOrderAmountsUsesPerLineCents(t *testing.T) {
+	so := &domain.SalesOrder{Items: []domain.SalesOrderItem{
+		{Qty: 1, UnitPrice: mustDecimal(t, "0.05")},
+		{Qty: 1, UnitPrice: mustDecimal(t, "0.05")},
+	}}
+	if err := calculateSalesOrderAmounts(so); err != nil {
+		t.Fatalf("calculateSalesOrderAmounts() error = %v", err)
+	}
+	if !so.Items[0].Subtotal.Equal(mustDecimal(t, "0.05")) ||
+		!so.Items[1].Subtotal.Equal(mustDecimal(t, "0.05")) ||
+		!so.GrossTotal.Equal(mustDecimal(t, "0.10")) {
+		t.Fatalf("unexpected per-line SO totals: %+v", so)
+	}
+
+	large := &domain.SalesOrder{Items: []domain.SalesOrderItem{{
+		Qty: 2147483647, UnitPrice: mustDecimal(t, "0.01"),
+	}}}
+	if err := calculateSalesOrderAmounts(large); err != nil || !large.GrossTotal.Equal(mustDecimal(t, "21474836.47")) {
+		t.Fatalf("large quantity SO total = %s, error = %v", large.GrossTotal, err)
+	}
+}
+
+func TestValidateSalesItemsRejectsInvalidFinancialInputAndQuantity(t *testing.T) {
+	tests := []struct {
+		name string
+		item domain.SalesOrderItem
+		want error
+	}{
+		{"too many decimals", domain.SalesOrderItem{ProductID: 1, Qty: 1, UnitPrice: mustDecimal(t, "1.001")}, ErrInvalidPrice},
+		{"negative price", domain.SalesOrderItem{ProductID: 1, Qty: 1, UnitPrice: mustDecimal(t, "-0.01")}, ErrInvalidPrice},
+		{"qty over PostgreSQL integer", domain.SalesOrderItem{ProductID: 1, Qty: 2147483648, UnitPrice: mustDecimal(t, "1.00")}, ErrInvalidSOQty},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if err := ValidateSalesItems([]domain.SalesOrderItem{test.item}); err != test.want {
+				t.Fatalf("ValidateSalesItems() error = %v, want %v", err, test.want)
+			}
+		})
 	}
 }
 

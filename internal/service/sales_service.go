@@ -7,8 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 	"sistem-pengadaan-go/internal/repository"
 )
 
@@ -77,10 +80,10 @@ func ValidateSalesItems(items []domain.SalesOrderItem) error {
 			return ErrDuplicateSOItem
 		}
 		seen[item.ProductID] = true
-		if item.Qty <= 0 {
+		if item.Qty <= 0 || item.Qty > 1<<31-1 {
 			return ErrInvalidSOQty
 		}
-		if item.UnitPrice < 0 {
+		if item.UnitPrice.IsNegative() || !financial.FitsNumeric18_2(item.UnitPrice) {
 			return ErrInvalidPrice
 		}
 	}
@@ -125,15 +128,15 @@ func ValidateDeliveryDate(date time.Time) error {
 }
 
 func ValidateDeliveryItems(items []domain.DeliveryNoteItem) error {
-	total := 0
+	var total int64
 	for _, item := range items {
-		if item.Qty < 0 {
-			return fmt.Errorf("qty pengiriman tidak boleh negatif")
+		if item.Qty < 0 || item.Qty > 1<<31-1 {
+			return fmt.Errorf("qty pengiriman tidak valid")
 		}
 		if item.RemainingQty > 0 && item.Qty > item.RemainingQty {
 			return fmt.Errorf("qty pengiriman melebihi sisa SO")
 		}
-		total += item.Qty
+		total += int64(item.Qty)
 	}
 	if total <= 0 {
 		return fmt.Errorf("minimal satu item pengiriman harus lebih dari 0")
@@ -160,10 +163,8 @@ func (s *SalesService) CreateSalesOrder(ctx context.Context, so *domain.SalesOrd
 	if err := ValidateSalesItems(so.Items); err != nil {
 		return err
 	}
-	so.GrossTotal = 0
-	for i := range so.Items {
-		so.Items[i].Subtotal = float64(so.Items[i].Qty) * so.Items[i].UnitPrice
-		so.GrossTotal += so.Items[i].Subtotal
+	if err := calculateSalesOrderAmounts(so); err != nil {
+		return err
 	}
 	return s.repo.CreateSalesOrder(ctx, so, actorID)
 }
@@ -179,12 +180,25 @@ func (s *SalesService) UpdateSalesOrder(ctx context.Context, so *domain.SalesOrd
 	if err := ValidateSalesItems(so.Items); err != nil {
 		return err
 	}
-	so.GrossTotal = 0
-	for i := range so.Items {
-		so.Items[i].Subtotal = float64(so.Items[i].Qty) * so.Items[i].UnitPrice
-		so.GrossTotal += so.Items[i].Subtotal
+	if err := calculateSalesOrderAmounts(so); err != nil {
+		return err
 	}
 	return s.repo.UpdateSalesOrder(ctx, so, actorID)
+}
+
+func calculateSalesOrderAmounts(so *domain.SalesOrder) error {
+	so.GrossTotal = decimal.Zero
+	for i := range so.Items {
+		so.Items[i].Subtotal = financial.LineSubtotal(so.Items[i].Qty, so.Items[i].UnitPrice)
+		if !financial.FitsNumeric18_2(so.Items[i].Subtotal) {
+			return ErrInvalidPrice
+		}
+		so.GrossTotal = so.GrossTotal.Add(so.Items[i].Subtotal)
+	}
+	if !financial.FitsNumeric18_2(so.GrossTotal) {
+		return ErrInvalidPrice
+	}
+	return nil
 }
 
 func (s *SalesService) CreateDeliveryNote(ctx context.Context, soID int64, deliveryDate time.Time, courierName string, items []domain.DeliveryNoteItem, notes string, actorID int64) (*domain.DeliveryNote, error) {

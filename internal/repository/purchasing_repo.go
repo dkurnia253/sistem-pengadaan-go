@@ -7,9 +7,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 )
 
 type PurchasingRepository struct {
@@ -307,10 +309,10 @@ func (r *PurchasingRepository) CreatePurchaseOrder(ctx context.Context, po *doma
 			}
 			po.Items = items
 		}
-		po.TotalAmount = 0
+		po.TotalAmount = decimal.Zero
 		for i := range po.Items {
-			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
-			po.TotalAmount += po.Items[i].Subtotal
+			po.Items[i].Subtotal = financial.LineSubtotal(po.Items[i].Qty, po.Items[i].UnitBuyPrice)
+			po.TotalAmount = po.TotalAmount.Add(po.Items[i].Subtotal)
 		}
 		number, err := db.NextDocumentNumber(ctx, tx, "PO", db.NowWIB())
 		if err != nil {
@@ -335,7 +337,7 @@ func (r *PurchasingRepository) CreatePurchaseOrder(ctx context.Context, po *doma
 		}
 		for i := range po.Items {
 			item := &po.Items[i]
-			item.Subtotal = float64(item.Qty) * item.UnitBuyPrice
+			item.Subtotal = financial.LineSubtotal(item.Qty, item.UnitBuyPrice)
 			const iq = `
 				INSERT INTO cdt.purchase_order_items
 				  (po_id,product_id,qty,unit_buy_price,subtotal)
@@ -417,10 +419,10 @@ func (r *PurchasingRepository) UpdatePurchaseOrder(ctx context.Context, po *doma
 			}
 			po.Items = items
 		}
-		po.TotalAmount = 0
+		po.TotalAmount = decimal.Zero
 		for i := range po.Items {
-			po.Items[i].Subtotal = float64(po.Items[i].Qty) * po.Items[i].UnitBuyPrice
-			po.TotalAmount += po.Items[i].Subtotal
+			po.Items[i].Subtotal = financial.LineSubtotal(po.Items[i].Qty, po.Items[i].UnitBuyPrice)
+			po.TotalAmount = po.TotalAmount.Add(po.Items[i].Subtotal)
 		}
 		var soID any
 		if po.POType == "SO_LINKED" {
@@ -441,7 +443,7 @@ func (r *PurchasingRepository) UpdatePurchaseOrder(ctx context.Context, po *doma
 		}
 		for i := range po.Items {
 			item := &po.Items[i]
-			item.Subtotal = float64(item.Qty) * item.UnitBuyPrice
+			item.Subtotal = financial.LineSubtotal(item.Qty, item.UnitBuyPrice)
 			if _, err := tx.Exec(ctx, `INSERT INTO cdt.purchase_order_items (po_id,product_id,qty,unit_buy_price,subtotal) VALUES ($1,$2,$3,$4,$5)`,
 				po.ID, item.ProductID, item.Qty, item.UnitBuyPrice, item.Subtotal); err != nil {
 				return err

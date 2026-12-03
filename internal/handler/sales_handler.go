@@ -9,6 +9,7 @@ import (
 
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 	"sistem-pengadaan-go/internal/middleware"
 	"sistem-pengadaan-go/internal/service"
 )
@@ -63,9 +64,9 @@ func parseSOItems(r *http.Request) ([]domain.SalesOrderItem, []salesOrderFormIte
 		if err != nil && parseErr == nil {
 			parseErr = fmt.Errorf("qty pada item %d tidak valid", i+1)
 		}
-		price, err := strconv.ParseFloat(rawPrice, 64)
+		price, err := financial.ParseAmount(rawPrice)
 		if err != nil && parseErr == nil {
-			parseErr = fmt.Errorf("harga pada item %d tidak valid", i+1)
+			parseErr = fmt.Errorf("harga pada item %d tidak valid atau memiliki lebih dari dua desimal", i+1)
 		}
 		formItems = append(formItems, salesOrderFormItem{ProductID: productID, Qty: rawQty, UnitPrice: rawPrice})
 		items = append(items, domain.SalesOrderItem{ProductID: productID, Qty: qty, UnitPrice: price})

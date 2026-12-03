@@ -17,7 +17,7 @@
 <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm shadow-sm"><div class="max-w-full overflow-x-auto overscroll-x-contain"><table class="w-full text-left text-sm text-sm table-hover align-middle mb-0">
 <thead class="bg-slate-50 text-slate-700"><tr><th>Tanggal Efektif</th><th class="text-right">PPN</th><th class="text-right">PPh 22</th><th>Deskripsi</th><th>Status</th><th>Aksi</th></tr></thead>
 <tbody>{{range .TaxSettings}}
-<tr><td>{{.EffectiveDate.Format "02 Jan 2006"}}</td><td class="text-right">{{printf "%.2f" .PPNRate}}%</td><td class="text-right">{{printf "%.2f" .PPh22Rate}}%</td><td>{{.Description}}</td>
+<tr><td>{{.EffectiveDate.Format "02 Jan 2006"}}</td><td class="text-right">{{fixed2 .PPNRate}}%</td><td class="text-right">{{fixed2 .PPh22Rate}}%</td><td>{{.Description}}</td>
 <td>{{if .IsActive}}<span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-emerald-100 text-emerald-800">Aktif</span>{{else}}<span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium bg-slate-100 text-slate-700">Tidak Aktif</span>{{end}}</td>
 <td>
 {{if canUpdate "master_tax"}}

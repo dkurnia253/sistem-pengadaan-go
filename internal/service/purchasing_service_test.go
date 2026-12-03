@@ -9,8 +9,8 @@ import (
 
 func TestValidatePurchaseItems(t *testing.T) {
 	items := []domain.PurchaseOrderItem{
-		{ProductID: 1, Qty: 10, UnitBuyPrice: 100},
-		{ProductID: 1, Qty: 5, UnitBuyPrice: 100},
+		{ProductID: 1, Qty: 10, UnitBuyPrice: mustDecimal(t, "100")},
+		{ProductID: 1, Qty: 5, UnitBuyPrice: mustDecimal(t, "100")},
 	}
 	if err := ValidatePurchaseItems(items); err != ErrDuplicatePOItem {
 		t.Fatalf("expected duplicate item error, got %v", err)
@@ -20,6 +20,24 @@ func TestValidatePurchaseItems(t *testing.T) {
 	items[1].Qty = 0
 	if err := ValidatePurchaseItems(items); err != ErrInvalidPOQty {
 		t.Fatalf("expected invalid qty error, got %v", err)
+	}
+}
+
+func TestValidatePurchaseItemsRejectsScaleAndQuantityOverflow(t *testing.T) {
+	tests := []struct {
+		name string
+		item domain.PurchaseOrderItem
+		want error
+	}{
+		{"too many decimals", domain.PurchaseOrderItem{ProductID: 1, Qty: 1, UnitBuyPrice: mustDecimal(t, "1.001")}, ErrInvalidPrice},
+		{"qty over PostgreSQL integer", domain.PurchaseOrderItem{ProductID: 1, Qty: 2147483648, UnitBuyPrice: mustDecimal(t, "1.00")}, ErrInvalidPOQty},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if err := ValidatePurchaseItems([]domain.PurchaseOrderItem{test.item}); err != test.want {
+				t.Fatalf("ValidatePurchaseItems() error = %v, want %v", err, test.want)
+			}
+		})
 	}
 }
 

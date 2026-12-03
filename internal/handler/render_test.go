@@ -7,9 +7,31 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shopspring/decimal"
+
 	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/middleware"
 )
+
+func TestFormatIDRUsesExactHalfUpRounding(t *testing.T) {
+	tests := []struct {
+		amount string
+		want   string
+	}{
+		{"1234567.49", "Rp 1.234.567"},
+		{"1234567.50", "Rp 1.234.568"},
+		{"-1.50", "-Rp 2"},
+		{"9007199254740993.50", "Rp 9.007.199.254.740.994"},
+	}
+	for _, test := range tests {
+		t.Run(test.amount, func(t *testing.T) {
+			got := formatIDR(decimal.RequireFromString(test.amount))
+			if got != test.want {
+				t.Fatalf("formatIDR(%s) = %q, want %q", test.amount, got, test.want)
+			}
+		})
+	}
+}
 
 func TestNewRendererParsesEmbeddedTemplates(t *testing.T) {
 	if _, err := NewRenderer(); err != nil {

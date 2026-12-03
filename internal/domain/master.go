@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 // Company holds the single-row company profile (Master Perusahaan).
 type Company struct {
@@ -76,9 +80,9 @@ type ProductPrice struct {
 	ProductName   string
 	VendorCode    string
 	VendorName    string
-	BuyPrice      float64
-	MarginPercent float64
-	SellPrice     float64
+	BuyPrice      decimal.Decimal
+	MarginPercent decimal.Decimal
+	SellPrice     decimal.Decimal
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 }

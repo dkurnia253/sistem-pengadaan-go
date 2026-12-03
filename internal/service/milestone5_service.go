@@ -3,12 +3,14 @@ package service
 import (
 	"context"
 	"errors"
-	"math"
 	"strings"
 	"time"
 
+	"github.com/shopspring/decimal"
+
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 	"sistem-pengadaan-go/internal/repository"
 )
 
@@ -65,21 +67,49 @@ func (s *Milestone5Service) GetDashboard(ctx context.Context, filter domain.Dash
 	return d, nil
 }
 
-func RoundMoney(amount float64) float64 {
-	return math.Round(amount*100) / 100
-}
-
-func CalculateInvoiceTax(gross, ppnRate, pph22Rate float64, taxType string) (dpp, ppnAmount, pph22Amount, netAmount float64) {
-	divisor := 1 + (ppnRate / 100)
-	dpp = RoundMoney(gross / divisor)
-	ppnAmount = RoundMoney(gross - dpp)
-	pph22Amount = RoundMoney(dpp * (pph22Rate / 100))
-	if taxType == "WAPU" {
-		netAmount = RoundMoney(dpp - pph22Amount)
-	} else {
-		netAmount = RoundMoney(dpp + ppnAmount - pph22Amount)
+func CalculateInvoiceTax(items []domain.SalesOrderItem, ppnRate, pph22Rate decimal.Decimal, taxType string) (domain.InvoiceTaxAmounts, error) {
+	if taxType != "WAPU" && taxType != "NON_WAPU" {
+		return domain.InvoiceTaxAmounts{}, errors.New("jenis pajak tidak valid")
 	}
-	return
+	if ppnRate.IsNegative() || !financial.FitsNumeric6_2(ppnRate) ||
+		pph22Rate.IsNegative() || !financial.FitsNumeric6_2(pph22Rate) {
+		return domain.InvoiceTaxAmounts{}, errors.New("tarif pajak tidak valid")
+	}
+	if len(items) == 0 {
+		return domain.InvoiceTaxAmounts{}, errors.New("invoice harus memiliki minimal satu item")
+	}
+	denominator := decimal.NewFromInt(100).Add(ppnRate)
+	var amounts domain.InvoiceTaxAmounts
+	for _, item := range items {
+		if item.Qty <= 0 || item.Qty > 1<<31-1 || item.UnitPrice.IsNegative() ||
+			!financial.FitsNumeric18_2(item.UnitPrice) {
+			return domain.InvoiceTaxAmounts{}, errors.New("item invoice tidak valid")
+		}
+		gross := financial.LineSubtotal(item.Qty, item.UnitPrice)
+		dpp := gross.Mul(decimal.NewFromInt(100)).DivRound(denominator, 2)
+		ppn := gross.Sub(dpp)
+		pph22 := dpp.Mul(pph22Rate).DivRound(decimal.NewFromInt(100), 2)
+		net := dpp.Add(ppn).Sub(pph22)
+		if taxType == "WAPU" {
+			net = dpp.Sub(pph22)
+		}
+		if !financial.FitsNumeric18_2(gross) || !financial.FitsNumeric18_2(dpp) ||
+			!financial.FitsNumeric18_2(ppn) || !financial.FitsNumeric18_2(pph22) ||
+			!financial.FitsNumeric18_2(net) || net.IsNegative() {
+			return domain.InvoiceTaxAmounts{}, errors.New("hasil pajak per item di luar batas database")
+		}
+		amounts.Gross = amounts.Gross.Add(gross)
+		amounts.DPP = amounts.DPP.Add(dpp)
+		amounts.PPNAmount = amounts.PPNAmount.Add(ppn)
+		amounts.PPh22Amount = amounts.PPh22Amount.Add(pph22)
+		amounts.NetAmount = amounts.NetAmount.Add(net)
+	}
+	if !financial.FitsNumeric18_2(amounts.Gross) || !financial.FitsNumeric18_2(amounts.DPP) ||
+		!financial.FitsNumeric18_2(amounts.PPNAmount) || !financial.FitsNumeric18_2(amounts.PPh22Amount) ||
+		!financial.FitsNumeric18_2(amounts.NetAmount) {
+		return domain.InvoiceTaxAmounts{}, errors.New("total pajak invoice di luar batas database")
+	}
+	return amounts, nil
 }
 
 func ValidateInvoiceEligibility(active bool, deliveryStatus string, incompleteItems, onDeliveryDN, alreadyInvoiced bool) error {
@@ -112,17 +142,21 @@ func ValidateInvoiceDate(date time.Time) error {
 
 func (s *Milestone5Service) CreateTax(ctx context.Context, t *domain.TaxSetting, actorID int64) error {
 	t.Description = strings.TrimSpace(t.Description)
-	if t.PPNRate < 0 || t.PPh22Rate < 0 {
-		return errors.New("tarif pajak tidak boleh negatif")
+	if !validTaxRate(t.PPNRate) || !validTaxRate(t.PPh22Rate) {
+		return errors.New("tarif pajak harus non-negatif, maksimal dua desimal, dan dalam batas database")
 	}
 	return s.repo.CreateTax(ctx, t, actorID)
 }
 func (s *Milestone5Service) UpdateTax(ctx context.Context, t *domain.TaxSetting, actorID int64) error {
 	t.Description = strings.TrimSpace(t.Description)
-	if t.PPNRate < 0 || t.PPh22Rate < 0 {
-		return errors.New("tarif pajak tidak boleh negatif")
+	if !validTaxRate(t.PPNRate) || !validTaxRate(t.PPh22Rate) {
+		return errors.New("tarif pajak harus non-negatif, maksimal dua desimal, dan dalam batas database")
 	}
 	return s.repo.UpdateTax(ctx, t, actorID)
+}
+
+func validTaxRate(rate decimal.Decimal) bool {
+	return !rate.IsNegative() && financial.FitsNumeric6_2(rate)
 }
 func (s *Milestone5Service) SetTaxActive(ctx context.Context, id int64, active bool, actorID int64) error {
 	return s.repo.SetTaxActive(ctx, id, active, actorID)
@@ -146,7 +180,7 @@ func (s *Milestone5Service) CreateInvoice(ctx context.Context, soID int64, date 
 	if err != nil {
 		return nil, err
 	}
-	var gross float64
+	var gross decimal.Decimal
 	found := false
 	for _, option := range options {
 		if option.ID == soID {
@@ -158,15 +192,25 @@ func (s *Milestone5Service) CreateInvoice(ctx context.Context, soID int64, date 
 	if !found {
 		return nil, errors.New("SO tidak eligible untuk invoice")
 	}
-	dpp, ppn, pph22, net := CalculateInvoiceTax(gross, tax.PPNRate, tax.PPh22Rate, taxType)
-	return s.repo.CreateInvoice(ctx, soID, date, taxType, strings.TrimSpace(notes), tax.PPNRate, tax.PPh22Rate, gross, dpp, ppn, pph22, net, actorID)
+	items, err := s.repo.GetEligibleInvoiceItems(ctx, soID)
+	if err != nil {
+		return nil, err
+	}
+	amounts, err := CalculateInvoiceTax(items, tax.PPNRate, tax.PPh22Rate, taxType)
+	if err != nil {
+		return nil, err
+	}
+	if !amounts.Gross.Equal(gross) {
+		return nil, errors.New("total item SO tidak sesuai dengan total kontrak")
+	}
+	return s.repo.CreateInvoice(ctx, soID, date, taxType, strings.TrimSpace(notes), tax.PPNRate, tax.PPh22Rate, amounts, actorID)
 }
 
 func (s *Milestone5Service) UpdatePaymentStatus(ctx context.Context, id int64, status string, actorID int64) error {
 	return s.repo.UpdatePaymentStatus(ctx, id, status, actorID)
 }
 
-func AggregateDashboard(contractAmount, issuedAmount, settledAmount float64, pendingCount, settledCount int, pendingAmount float64) *domain.DashboardData {
+func AggregateDashboard(contractAmount, issuedAmount, settledAmount decimal.Decimal, pendingCount, settledCount int, pendingAmount decimal.Decimal) *domain.DashboardData {
 	return &domain.DashboardData{
 		ContractAmount: contractAmount,
 		IssuedAmount:   issuedAmount,
@@ -177,21 +221,21 @@ func AggregateDashboard(contractAmount, issuedAmount, settledAmount float64, pen
 	}
 }
 
-func ApplyDashboardProfit(d *domain.DashboardData, netInvoiceAmount float64) {
+func ApplyDashboardProfit(d *domain.DashboardData, netInvoiceAmount decimal.Decimal) {
 	if d == nil {
 		return
 	}
-	d.GrossProfit = d.IssuedAmount - d.ApprovedPOAmount
+	d.GrossProfit = d.IssuedAmount.Sub(d.ApprovedPOAmount)
 	d.NetInvoiceAmount = netInvoiceAmount
-	d.NetProfit = netInvoiceAmount - d.ApprovedPOAmount
-	d.TotalProfit = d.SettledAmount - d.SettledPOCost
-	if d.IssuedAmount > 0 {
-		d.GrossMargin = d.GrossProfit / d.IssuedAmount * 100
+	d.NetProfit = netInvoiceAmount.Sub(d.ApprovedPOAmount)
+	d.TotalProfit = d.SettledAmount.Sub(d.SettledPOCost)
+	if d.IssuedAmount.IsPositive() {
+		d.GrossMargin = d.GrossProfit.Mul(decimal.NewFromInt(100)).DivRound(d.IssuedAmount, 0)
 	}
-	if netInvoiceAmount > 0 {
-		d.NetMargin = d.NetProfit / netInvoiceAmount * 100
+	if netInvoiceAmount.IsPositive() {
+		d.NetMargin = d.NetProfit.Mul(decimal.NewFromInt(100)).DivRound(netInvoiceAmount, 0)
 	}
-	if d.SettledAmount > 0 {
-		d.TotalMarginPercent = d.TotalProfit / d.SettledAmount * 100
+	if d.SettledAmount.IsPositive() {
+		d.TotalMarginPercent = d.TotalProfit.Mul(decimal.NewFromInt(100)).DivRound(d.SettledAmount, 0)
 	}
 }

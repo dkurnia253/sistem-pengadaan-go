@@ -45,9 +45,34 @@ func writeLookupJSON(w http.ResponseWriter, options []domain.LookupOption) {
 	if options == nil {
 		options = []domain.LookupOption{}
 	}
-	if err := json.NewEncoder(w).Encode(options); err != nil {
+	response := make([]lookupOptionResponse, 0, len(options))
+	for _, option := range options {
+		item := lookupOptionResponse{
+			ID:        option.ID,
+			Label:     option.Label,
+			SellPrice: json.RawMessage(option.SellPrice.String()),
+			BuyPrice:  json.RawMessage(option.BuyPrice.String()),
+		}
+		if !option.SellPrice.IsZero() {
+			item.SellPriceExact = option.SellPrice.StringFixed(2)
+		}
+		if !option.BuyPrice.IsZero() {
+			item.BuyPriceExact = option.BuyPrice.StringFixed(2)
+		}
+		response = append(response, item)
+	}
+	if err := json.NewEncoder(w).Encode(response); err != nil {
 		log.Printf("encode lookup response: %v", err)
 	}
+}
+
+type lookupOptionResponse struct {
+	ID             int64           `json:"id"`
+	Label          string          `json:"label"`
+	SellPrice      json.RawMessage `json:"sell_price"`
+	BuyPrice       json.RawMessage `json:"buy_price"`
+	SellPriceExact string          `json:"sell_price_exact,omitempty"`
+	BuyPriceExact  string          `json:"buy_price_exact,omitempty"`
 }
 
 func (h *SalesHandler) LookupCustomers(w http.ResponseWriter, r *http.Request) {

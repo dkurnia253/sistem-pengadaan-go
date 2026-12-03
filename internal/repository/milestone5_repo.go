@@ -8,9 +8,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/shopspring/decimal"
 
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 )
 
 type Milestone5Repository struct {
@@ -288,7 +290,13 @@ func (r *Milestone5Repository) GetInvoice(ctx context.Context, id int64) (*domai
 	return inv, nil
 }
 
-func (r *Milestone5Repository) CreateInvoice(ctx context.Context, soID int64, date time.Time, taxType, notes string, ppnRate, pph22Rate float64, gross, DPP, ppnAmount, pph22Amount, net float64, actorID int64) (*domain.Invoice, error) {
+func (r *Milestone5Repository) CreateInvoice(ctx context.Context, soID int64, date time.Time, taxType, notes string, ppnRate, pph22Rate decimal.Decimal, amounts domain.InvoiceTaxAmounts, actorID int64) (*domain.Invoice, error) {
+	if !financial.FitsNumeric6_2(ppnRate) || !financial.FitsNumeric6_2(pph22Rate) ||
+		!financial.FitsNumeric18_2(amounts.Gross) || !financial.FitsNumeric18_2(amounts.DPP) ||
+		!financial.FitsNumeric18_2(amounts.PPNAmount) || !financial.FitsNumeric18_2(amounts.PPh22Amount) ||
+		!financial.FitsNumeric18_2(amounts.NetAmount) {
+		return nil, fmt.Errorf("nilai invoice berada di luar presisi database")
+	}
 	inv := &domain.Invoice{}
 	err := db.WithTx(ctx, r.pool, func(tx pgx.Tx) error {
 		var status, delivery string
@@ -298,6 +306,9 @@ func (r *Milestone5Repository) CreateInvoice(ctx context.Context, soID int64, da
 		}
 		if err != nil {
 			return err
+		}
+		if !inv.GrossAmount.Equal(amounts.Gross) {
+			return fmt.Errorf("total item SO berubah sebelum invoice disimpan")
 		}
 		if status != "Active" {
 			return fmt.Errorf("SO tidak aktif")
@@ -337,12 +348,12 @@ func (r *Milestone5Repository) CreateInvoice(ctx context.Context, soID int64, da
 		inv.InvoiceDate = date
 		inv.SOID = soID
 		inv.TaxType = taxType
-		inv.DPP = DPP
+		inv.DPP = amounts.DPP
 		inv.PPNRate = ppnRate
-		inv.PPNAmount = ppnAmount
+		inv.PPNAmount = amounts.PPNAmount
 		inv.PPh22Rate = pph22Rate
-		inv.PPh22Amount = pph22Amount
-		inv.NetAmount = net
+		inv.PPh22Amount = amounts.PPh22Amount
+		inv.NetAmount = amounts.NetAmount
 		inv.PaymentStatus = "Menunggu SP2D"
 		inv.Notes = notes
 		err = tx.QueryRow(ctx, `
@@ -350,7 +361,7 @@ func (r *Milestone5Repository) CreateInvoice(ctx context.Context, soID int64, da
 			  (invoice_number,invoice_date,so_id,tax_type,gross_amount,dpp,ppn_rate,ppn_amount,pph22_rate,pph22_amount,net_amount,payment_status,notes,created_by,updated_by)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'Menunggu SP2D',$12,$13,$13)
 			RETURNING id,created_at`,
-			number, date, soID, taxType, inv.GrossAmount, DPP, ppnRate, ppnAmount, pph22Rate, pph22Amount, net, notes, actorID).Scan(&inv.ID, &inv.CreatedAt)
+			number, date, soID, taxType, inv.GrossAmount, inv.DPP, ppnRate, inv.PPNAmount, pph22Rate, inv.PPh22Amount, inv.NetAmount, notes, actorID).Scan(&inv.ID, &inv.CreatedAt)
 		return err
 	})
 	if err != nil {

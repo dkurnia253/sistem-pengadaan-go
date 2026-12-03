@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 	"sistem-pengadaan-go/internal/middleware"
 	"sistem-pengadaan-go/internal/service"
 )
@@ -71,10 +72,30 @@ func (h *PurchasingHandler) PurchaseOrderSOItems(w http.ResponseWriter, r *http.
 		http.Error(w, "gagal memuat item Sales Order", http.StatusInternalServerError)
 		return
 	}
+	response := make([]purchaseOrderSOItemResponse, 0, len(items))
+	for _, item := range items {
+		response = append(response, purchaseOrderSOItemResponse{
+			ProductID:         item.ProductID,
+			ProductCode:       item.ProductCode,
+			ProductName:       item.ProductName,
+			Qty:               item.Qty,
+			UnitBuyPrice:      json.RawMessage(item.UnitBuyPrice.String()),
+			UnitBuyPriceExact: item.UnitBuyPrice.StringFixed(2),
+		})
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	if err := json.NewEncoder(w).Encode(items); err != nil {
+	if err := json.NewEncoder(w).Encode(response); err != nil {
 		http.Error(w, "gagal menampilkan item Sales Order", http.StatusInternalServerError)
 	}
+}
+
+type purchaseOrderSOItemResponse struct {
+	ProductID         int64           `json:"product_id"`
+	ProductCode       string          `json:"product_code"`
+	ProductName       string          `json:"product_name"`
+	Qty               int             `json:"qty"`
+	UnitBuyPrice      json.RawMessage `json:"unit_buy_price"`
+	UnitBuyPriceExact string          `json:"unit_buy_price_exact"`
 }
 
 func parsePOItems(r *http.Request) ([]domain.PurchaseOrderItem, error) {
@@ -98,9 +119,9 @@ func parsePOItems(r *http.Request) ([]domain.PurchaseOrderItem, error) {
 		if err != nil {
 			return nil, fmt.Errorf("qty pada item %d tidak valid", i+1)
 		}
-		price, err := strconv.ParseFloat(prices[i], 64)
+		price, err := financial.ParseAmount(prices[i])
 		if err != nil {
-			return nil, fmt.Errorf("harga pada item %d tidak valid", i+1)
+			return nil, fmt.Errorf("harga pada item %d tidak valid atau memiliki lebih dari dua desimal", i+1)
 		}
 		if seen[productID] {
 			return nil, service.ErrDuplicatePOItem

@@ -11,6 +11,7 @@ import (
 
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 )
 
 type SalesRepository struct{ pool *pgxpool.Pool }
@@ -197,7 +198,7 @@ func (r *SalesRepository) CreateSalesOrder(ctx context.Context, s *domain.SalesO
 		}
 		for i := range s.Items {
 			item := &s.Items[i]
-			item.Subtotal = float64(item.Qty) * item.UnitPrice
+			item.Subtotal = financial.LineSubtotal(item.Qty, item.UnitPrice)
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO cdt.sales_order_items (so_id,product_id,qty,delivered_qty,unit_price,subtotal)
 				VALUES ($1,$2,$3,0,$4,$5)`,
@@ -269,7 +270,7 @@ func (r *SalesRepository) UpdateSalesOrder(ctx context.Context, s *domain.SalesO
 		}
 		for i := range s.Items {
 			item := &s.Items[i]
-			item.Subtotal = float64(item.Qty) * item.UnitPrice
+			item.Subtotal = financial.LineSubtotal(item.Qty, item.UnitPrice)
 			if _, err := tx.Exec(ctx, `
 				INSERT INTO cdt.sales_order_items (so_id,product_id,qty,delivered_qty,unit_price,subtotal)
 				VALUES ($1,$2,$3,$4,$5,$6)`,

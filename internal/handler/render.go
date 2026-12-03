@@ -3,12 +3,12 @@ package handler
 import (
 	"fmt"
 	"html/template"
-	"math"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/shopspring/decimal"
 
 	"sistem-pengadaan-go/internal/domain"
 	"sistem-pengadaan-go/internal/middleware"
@@ -241,21 +241,26 @@ func templateFuncs(user *domain.User, perms map[string]domain.PermissionSet) tem
 		"add": func(a, b int) int { return a + b },
 		"sub": func(a, b int) int { return a - b },
 		"idr": formatIDR,
+		"fixed2": func(amount decimal.Decimal) string {
+			return amount.StringFixed(2)
+		},
+		"percent": func(amount decimal.Decimal) string {
+			return amount.Round(0).StringFixed(0) + "%"
+		},
 	}
 }
 
-func formatIDR(amount float64) string {
-	rounded := int64(math.Round(math.Abs(amount)))
-	digits := strconv.FormatInt(rounded, 10)
+func formatIDR(amount decimal.Decimal) string {
+	rounded := amount.Abs().Round(0).StringFixed(0)
 	var grouped strings.Builder
-	for i, digit := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
+	for i, digit := range rounded {
+		if i > 0 && (len(rounded)-i)%3 == 0 {
 			grouped.WriteByte('.')
 		}
 		grouped.WriteByte(byte(digit))
 	}
 	sign := ""
-	if math.Signbit(amount) && rounded != 0 {
+	if amount.IsNegative() && rounded != "0" {
 		sign = "-"
 	}
 	return sign + "Rp " + grouped.String()

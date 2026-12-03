@@ -9,6 +9,7 @@ import (
 
 	"sistem-pengadaan-go/internal/db"
 	"sistem-pengadaan-go/internal/domain"
+	"sistem-pengadaan-go/internal/financial"
 	"sistem-pengadaan-go/internal/middleware"
 	"sistem-pengadaan-go/internal/service"
 )
@@ -41,8 +42,12 @@ func (h *Milestone5Handler) CreateTax(w http.ResponseWriter, r *http.Request) {
 		redirectWithMsg(w, r, "/master/taxes", "error", "Form tidak valid")
 		return
 	}
-	ppn, _ := strconv.ParseFloat(r.FormValue("ppn_rate"), 64)
-	pph, _ := strconv.ParseFloat(r.FormValue("pph22_rate"), 64)
+	ppn, ppnErr := financial.ParseAmount(r.FormValue("ppn_rate"))
+	pph, pphErr := financial.ParseAmount(r.FormValue("pph22_rate"))
+	if ppnErr != nil || pphErr != nil || ppn.IsNegative() || pph.IsNegative() {
+		redirectWithMsg(w, r, "/master/taxes", "error", "Tarif pajak harus non-negatif, maksimal dua desimal, dan dalam batas database")
+		return
+	}
 	date, err := parseDate(r.FormValue("effective_date"))
 	if err != nil {
 		redirectWithMsg(w, r, "/master/taxes", "error", "Tanggal efektif tidak valid")
@@ -68,8 +73,12 @@ func (h *Milestone5Handler) UpdateTax(w http.ResponseWriter, r *http.Request) {
 		redirectWithMsg(w, r, "/master/taxes", "error", "Form tidak valid")
 		return
 	}
-	ppn, _ := strconv.ParseFloat(r.FormValue("ppn_rate"), 64)
-	pph, _ := strconv.ParseFloat(r.FormValue("pph22_rate"), 64)
+	ppn, ppnErr := financial.ParseAmount(r.FormValue("ppn_rate"))
+	pph, pphErr := financial.ParseAmount(r.FormValue("pph22_rate"))
+	if ppnErr != nil || pphErr != nil || ppn.IsNegative() || pph.IsNegative() {
+		redirectWithMsg(w, r, "/master/taxes", "error", "Tarif pajak harus non-negatif, maksimal dua desimal, dan dalam batas database")
+		return
+	}
 	date, err := parseDate(r.FormValue("effective_date"))
 	if err != nil {
 		redirectWithMsg(w, r, "/master/taxes", "error", "Tanggal efektif tidak valid")
@@ -146,8 +155,20 @@ func (h *Milestone5Handler) ShowCreateInvoice(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	var wapuPreview, nonWAPUPreview domain.InvoiceTaxAmounts
+	if selected != nil {
+		wapuPreview, err = service.CalculateInvoiceTax(selected.Items, tax.PPNRate, tax.PPh22Rate, "WAPU")
+		if err == nil {
+			nonWAPUPreview, err = service.CalculateInvoiceTax(selected.Items, tax.PPNRate, tax.PPh22Rate, "NON_WAPU")
+		}
+		if err != nil || !wapuPreview.Gross.Equal(selected.Gross) {
+			http.Error(w, "gagal menghitung preview pajak", http.StatusInternalServerError)
+			return
+		}
+	}
 	h.renderer.RenderPage(w, r, "sales_invoice_form.html", "Tambah Sales Invoice", "sales_invoice", map[string]any{
-		"EligibleSO": options, "Selected": selected, "Tax": tax, "Today": db.NowWIB().Format("2006-01-02"),
+		"EligibleSO": options, "Selected": selected, "Tax": tax, "WAPUPreview": wapuPreview,
+		"NonWAPUPreview": nonWAPUPreview, "Today": db.NowWIB().Format("2006-01-02"),
 	})
 }
 

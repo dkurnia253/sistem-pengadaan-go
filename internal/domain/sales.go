@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/shopspring/decimal"
+)
 
 type SalesCustomerOption struct {
 	ID   int64
@@ -12,7 +16,7 @@ type SalesProductOption struct {
 	ID          int64
 	ProductCode string
 	Name        string
-	SellPrice   float64
+	SellPrice   decimal.Decimal
 }
 
 type SalesOrderItem struct {
@@ -24,26 +28,26 @@ type SalesOrderItem struct {
 	Qty          int
 	DeliveredQty int
 	RemainingQty int
-	UnitPrice    float64
-	Subtotal     float64
+	UnitPrice    decimal.Decimal
+	Subtotal     decimal.Decimal
 }
 
 type SalesOrder struct {
-	ID             int64
-	SONumber       string
-	SODate         time.Time
-	CustomerID     int64
-	CustomerCode   string
-	CustomerName   string
+	ID              int64
+	SONumber        string
+	SODate          time.Time
+	CustomerID      int64
+	CustomerCode    string
+	CustomerName    string
 	CustomerAddress string
-	DeliveryStatus string
-	GrossTotal     float64
-	Status         string
-	CancelReason   string
-	Notes          string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
-	Items          []SalesOrderItem
+	DeliveryStatus  string
+	GrossTotal      decimal.Decimal
+	Status          string
+	CancelReason    string
+	Notes           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Items           []SalesOrderItem
 }
 
 type DeliveryNoteItem struct {
@@ -58,20 +62,20 @@ type DeliveryNoteItem struct {
 }
 
 type DeliveryNote struct {
-	ID           int64
-	DNNumber     string
-	DNDate       time.Time
-	DeliveryDate time.Time
-	SOID         int64
-	SONumber     string
-	CustomerName string
+	ID              int64
+	DNNumber        string
+	DNDate          time.Time
+	DeliveryDate    time.Time
+	SOID            int64
+	SONumber        string
+	CustomerName    string
 	CustomerAddress string
-	CourierName  string
-	Status       string
-	DeliveredAt  *time.Time
-	CancelReason string
-	Notes        string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Items        []DeliveryNoteItem
+	CourierName     string
+	Status          string
+	DeliveredAt     *time.Time
+	CancelReason    string
+	Notes           string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Items           []DeliveryNoteItem
 }

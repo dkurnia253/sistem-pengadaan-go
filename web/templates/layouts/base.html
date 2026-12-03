@@ -16,6 +16,35 @@
         }
       }
     };
+    window.parseMoneyCents = (amount) => {
+      const match = /^([+-]?)(\d+)(?:\.(\d{0,2}))?$/.exec(String(amount ?? "").trim());
+      if (!match) return null;
+      const cents = BigInt(match[2]) * 100n + BigInt((match[3] || "").padEnd(2, "0") || "0");
+      return match[1] === "-" ? -cents : cents;
+    };
+    window.formatIDRCents = (cents) => {
+      const value = BigInt(cents);
+      const absolute = value < 0n ? -value : value;
+      const rupiah = ((absolute + 50n) / 100n).toString();
+      const grouped = rupiah.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return `${value < 0n && absolute >= 50n ? "-" : ""}Rp ${grouped}`;
+    };
+    window.formatIDR = (amount) => {
+      const cents = window.parseMoneyCents(amount);
+      return cents === null ? "Rp 0" : window.formatIDRCents(cents);
+    };
+    window.lineTotalCents = (qty, price) => {
+      if (!/^\d+$/.test(String(qty))) return null;
+      const quantity = BigInt(qty);
+      const cents = window.parseMoneyCents(price);
+      if (quantity < 1n || quantity > 2147483647n || cents === null || cents < 0n) return null;
+      return quantity * cents;
+    };
+    window.sellPriceCents = (buyCents, marginCents) => {
+      const numerator = BigInt(buyCents) * BigInt(marginCents);
+      const margin = (numerator + 5000n) / 10000n;
+      return BigInt(buyCents) + margin;
+    };
   </script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="/static/css/app.css" rel="stylesheet">

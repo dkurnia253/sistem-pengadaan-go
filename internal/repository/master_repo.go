@@ -409,9 +409,6 @@ func (r *MasterRepository) ListProducts(ctx context.Context) ([]domain.Product, 
 // ─── Master Harga ─────────────────────────────────────────────────────────────
 
 func (r *MasterRepository) UpsertProductPrice(ctx context.Context, pp *domain.ProductPrice, actorID int64) error {
-	// Compute sell_price in Go (consistent with DB computed value).
-	pp.SellPrice = pp.BuyPrice + (pp.BuyPrice * pp.MarginPercent / 100)
-
 	const q = `
 		INSERT INTO cdt.product_prices (product_id, buy_price, margin_percent, sell_price, created_by, updated_by)
 		VALUES ($1, $2, $3, $4, $5, $5)
