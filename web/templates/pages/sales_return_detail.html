@@ -1,0 +1,122 @@
+{{define "content"}}
+<div class="page-header mb-5 flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <h1 class="text-xl font-semibold tracking-tight text-slate-900">Detail Sales Return</h1>
+    <p class="mt-1 text-sm text-slate-600">{{.SR.SRNumber}}</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    {{if and (eq .SR.Status "Posted") (canCancel "sales_return")}}
+    <button type="button" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-800 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" data-reason-modal data-reason-action="/sales/returns/{{.SR.ID}}/cancel" data-reason-field="cancel_reason" data-reason-title="Batalkan Sales Return" data-reason-description="Tuliskan alasan pembatalan Sales Return {{.SR.SRNumber}}. Stok dan credit note terkait akan dibalik." data-reason-submit="Batalkan SR">Batalkan</button>
+    {{end}}
+    <a href="/sales/returns" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Kembali</a>
+  </div>
+</div>
+
+<section class="mb-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+  <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">No. SR</dt>
+      <dd class="mt-1 font-semibold">{{.SR.SRNumber}}</dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Tanggal Retur</dt>
+      <dd class="mt-1">{{.SR.SRDate.Format "02 Jan 2006"}}</dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">No. SO</dt>
+      <dd class="mt-1"><a href="/sales/orders/{{.SR.SOID}}" class="font-medium text-blue-700 hover:underline">{{.SR.SONumber}}</a></dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Status</dt>
+      <dd class="mt-1">
+        <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold {{if eq .SR.Status "Posted"}}bg-emerald-100 text-emerald-900{{else}}bg-slate-100 text-slate-800{{end}}">{{.SR.Status}}</span>
+      </dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Customer</dt>
+      <dd class="mt-1">{{.SR.CustomerName}}</dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Total Nilai Retur</dt>
+      <dd class="mt-1 font-semibold tabular-nums">{{idr .SR.TotalAmount}}</dd>
+    </div>
+    <div class="sm:col-span-2">
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Catatan</dt>
+      <dd class="mt-1">{{if .SR.Notes}}{{.SR.Notes}}{{else}}-{{end}}</dd>
+    </div>
+    {{if .SR.CancelReason}}
+    <div class="sm:col-span-4">
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Alasan Pembatalan</dt>
+      <dd class="mt-1 text-red-800">{{.SR.CancelReason}}</dd>
+    </div>
+    {{end}}
+  </dl>
+</section>
+
+{{if .SR.CreditNote}}
+<section class="mb-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+  <h2 class="mb-3 font-semibold text-slate-900">Credit Note Terkait</h2>
+  <dl class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">No. Credit Note</dt>
+      <dd class="mt-1 font-semibold">{{.SR.CreditNote.CreditNoteNumber}}</dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">No. Invoice</dt>
+      <dd class="mt-1"><a href="/sales/invoices/{{.SR.CreditNote.InvoiceID}}" class="font-medium text-blue-700 hover:underline">{{.SR.CreditNote.InvoiceNumber}}</a></dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Nominal Credit Note</dt>
+      <dd class="mt-1 font-semibold tabular-nums">{{idr .SR.CreditNote.Amount}}</dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Status</dt>
+      <dd class="mt-1">
+        <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold {{if eq .SR.CreditNote.Status "Posted"}}bg-emerald-100 text-emerald-900{{else}}bg-slate-100 text-slate-800{{end}}">{{.SR.CreditNote.Status}}</span>
+      </dd>
+    </div>
+  </dl>
+</section>
+{{end}}
+
+<section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+  <div class="border-b border-slate-200 px-5 py-4">
+    <h2 class="font-semibold text-slate-900">Rincian Item Retur</h2>
+  </div>
+  <div class="max-w-full overflow-x-auto overscroll-x-contain">
+    <table class="w-full min-w-[740px] text-left text-sm">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr>
+          <th scope="col">Produk</th>
+          <th scope="col" class="text-right">Qty Retur</th>
+          <th scope="col" class="text-right">Baik</th>
+          <th scope="col" class="text-right">Rusak</th>
+          <th scope="col" class="text-right">Harga Satuan</th>
+          <th scope="col" class="text-right">Subtotal</th>
+          <th scope="col">Alasan</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .SR.Items}}
+        <tr>
+          <td>
+            <span class="font-semibold">{{.ProductCode}}</span>
+            <span class="block text-slate-600">{{.ProductName}}</span>
+          </td>
+          <td class="text-right tabular-nums">{{.Qty}}</td>
+          <td class="text-right tabular-nums">{{.GoodQty}}</td>
+          <td class="text-right tabular-nums">{{.DefectiveQty}}</td>
+          <td class="whitespace-nowrap text-right tabular-nums">{{idr .UnitPrice}}</td>
+          <td class="whitespace-nowrap text-right font-semibold tabular-nums">{{idr .Subtotal}}</td>
+          <td>{{if .Reason}}{{.Reason}}{{else}}-{{end}}</td>
+        </tr>
+        {{else}}
+        <tr>
+          <td colspan="7" class="px-4 py-8 text-center text-slate-600">Tidak ada rincian item</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}

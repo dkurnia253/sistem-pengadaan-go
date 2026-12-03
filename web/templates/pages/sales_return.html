@@ -1,0 +1,59 @@
+{{define "content"}}
+<div class="page-header mb-5 flex flex-wrap items-center justify-between gap-3">
+  <div>
+    <h1 class="text-xl font-semibold tracking-tight text-slate-900">Sales Return</h1>
+    <p class="mt-1 text-sm text-slate-600">Catat retur barang customer, pembaruan stok baik/rusak, dan credit note</p>
+  </div>
+  {{if canCreate "sales_return"}}
+  <a href="/sales/returns/create" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800">Tambah SR</a>
+  {{end}}
+</div>
+
+<section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm" aria-label="Daftar Sales Return">
+  <div class="max-w-full overflow-x-auto overscroll-x-contain">
+    <table class="w-full min-w-[820px] text-left text-sm">
+      <thead class="bg-slate-50 text-slate-700">
+        <tr>
+          <th scope="col">No. SR</th>
+          <th scope="col">Tanggal</th>
+          <th scope="col">No. SO</th>
+          <th scope="col">Customer</th>
+          <th scope="col" class="text-right">Nilai Retur</th>
+          <th scope="col">Status</th>
+          <th scope="col">Aksi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .SalesReturns}}
+        <tr>
+          <td class="whitespace-nowrap font-semibold">{{.SRNumber}}</td>
+          <td class="whitespace-nowrap">{{.SRDate.Format "02 Jan 2006"}}</td>
+          <td class="whitespace-nowrap">{{.SONumber}}</td>
+          <td>{{.CustomerName}}</td>
+          <td class="whitespace-nowrap text-right tabular-nums">{{idr .TotalAmount}}</td>
+          <td>
+            <span class="inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold {{if eq .Status "Posted"}}bg-emerald-100 text-emerald-900{{else}}bg-slate-100 text-slate-800{{end}}">
+              {{.Status}}
+            </span>
+          </td>
+          <td>
+            <div class="flex flex-wrap gap-2">
+              {{if canRead "sales_return"}}
+              <a href="/sales/returns/{{.ID}}" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Lihat Detail</a>
+              {{end}}
+              {{if and (eq .Status "Posted") (canCancel "sales_return")}}
+              <button type="button" class="inline-flex min-h-10 items-center justify-center rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-800 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" data-reason-modal data-reason-action="/sales/returns/{{.ID}}/cancel" data-reason-field="cancel_reason" data-reason-title="Batalkan Sales Return" data-reason-description="Tuliskan alasan pembatalan Sales Return {{.SRNumber}}. Stok dan credit note terkait akan dibalik." data-reason-submit="Batalkan SR">Batalkan</button>
+              {{end}}
+            </div>
+          </td>
+        </tr>
+        {{else}}
+        <tr>
+          <td colspan="7" class="px-4 py-8 text-center text-slate-600">Belum ada Sales Return</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{end}}

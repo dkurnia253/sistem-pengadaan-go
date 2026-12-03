@@ -1,0 +1,120 @@
+{{define "content"}}
+<div class="page-header mb-5 flex flex-wrap items-center justify-between gap-3">
+  <h1 class="text-xl font-semibold tracking-tight text-slate-900">Buat Sales Return</h1>
+  <a href="/sales/returns" class="inline-flex min-h-11 items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">Kembali</a>
+</div>
+
+{{if .Form.Error}}
+<div role="alert" class="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-900">
+  {{.Form.Error}}
+</div>
+{{end}}
+
+<form method="get" action="/sales/returns/create" class="mb-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+  <label for="returnSO" class="mb-1 block text-sm font-medium text-slate-800">Sales Order Terkirim</label>
+  <select id="returnSO" name="so_id" data-searchable data-searchable-label="Cari Sales Order (min. 4 karakter)" data-searchable-url="/api/lookups/sales-returns/sales-orders" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100" data-onchange="submit-form" required>
+    <option value="">— Pilih SO —</option>
+    {{range .SalesOrders}}
+    <option value="{{.ID}}" {{if $.SO}}{{if eq $.SO.ID .ID}}selected{{end}}{{end}}>{{.SONumber}} — {{.CustomerName}}</option>
+    {{end}}
+  </select>
+</form>
+
+{{if .SO}}
+<form method="post" action="/sales/returns">
+  <input type="hidden" name="_csrf" value="{{$.CSRFToken}}">
+  <input type="hidden" name="so_id" value="{{.SO.ID}}">
+
+  <section class="mb-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+    <h2 class="font-semibold text-slate-900">{{.SO.SONumber}}</h2>
+    <dl class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div>
+        <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Customer</dt>
+        <dd class="mt-1">{{.SO.CustomerCode}} — {{.SO.CustomerName}}</dd>
+      </div>
+      <div>
+        <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Status Pengiriman SO</dt>
+        <dd class="mt-1">{{.SO.DeliveryStatus}}</dd>
+      </div>
+      <div>
+        <dt class="text-xs font-medium uppercase tracking-wide text-slate-600">Alamat Customer</dt>
+        <dd class="mt-1">{{if .SO.CustomerAddress}}{{.SO.CustomerAddress}}{{else}}-{{end}}</dd>
+      </div>
+    </dl>
+
+    <div class="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div>
+        <label for="srDate" class="mb-1 block text-sm font-medium text-slate-800">Tanggal Sales Return</label>
+        <input id="srDate" type="date" name="sr_date" min="{{.Today}}" value="{{if .Form.SRDate}}{{.Form.SRDate}}{{else}}{{.Today}}{{end}}" required class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+      </div>
+      <div>
+        <label for="srNotes" class="mb-1 block text-sm font-medium text-slate-800">Catatan Retur</label>
+        <input id="srNotes" name="notes" value="{{.Form.Notes}}" placeholder="Catatan tambahan (opsional)" class="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+      </div>
+    </div>
+
+    {{if .InvoiceInfo}}
+    <div class="mt-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-slate-800">
+      <div class="flex items-start gap-3">
+        <input id="createCreditNote" type="checkbox" name="create_credit_note" value="1" {{if .Form.CreateCreditNote}}checked{{end}} class="mt-1 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-700">
+        <div>
+          <label for="createCreditNote" class="font-semibold text-slate-900">Buat Credit Note untuk Invoice {{.InvoiceInfo.InvoiceNumber}} ({{.InvoiceInfo.PaymentStatus}})</label>
+          <p class="mt-1 text-xs text-slate-700">
+            Credit Note mengurangi piutang outstanding pada invoice terkait tanpa mengubah nilai invoice lama.
+            Sisa tagihan saat ini: <span class="font-semibold tabular-nums">{{idr .InvoiceInfo.RemainingAmount}}</span>.
+          </p>
+        </div>
+      </div>
+    </div>
+    {{end}}
+  </section>
+
+  <section class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+    <div class="max-w-full overflow-x-auto overscroll-x-contain">
+      <table class="w-full min-w-[780px] text-left text-sm">
+        <thead class="bg-slate-50 text-slate-700">
+          <tr>
+            <th scope="col">Produk</th>
+            <th scope="col" class="text-right">Terkirim Saat Ini</th>
+            <th scope="col" class="text-right">Harga Satuan</th>
+            <th scope="col" class="w-32">Qty Baik</th>
+            <th scope="col" class="w-32">Qty Rusak</th>
+            <th scope="col">Alasan Item</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .SO.Items}}
+          {{$row := index $.Form.Rows .ID}}
+          <tr>
+            <td>
+              <span class="font-semibold">{{.ProductCode}}</span>
+              <span class="block text-slate-600">{{.ProductName}}</span>
+              <input type="hidden" name="so_item_id" value="{{.ID}}">
+            </td>
+            <td class="text-right tabular-nums">{{.DeliveredQty}}</td>
+            <td class="whitespace-nowrap text-right tabular-nums">{{idr .UnitPrice}}</td>
+            <td>
+              <input name="good_qty" type="number" min="0" max="{{.DeliveredQty}}" value="{{if $row.GoodQty}}{{$row.GoodQty}}{{else}}0{{end}}" aria-label="Qty baik {{.ProductName}}" {{if $row.Invalid}}aria-invalid="true"{{end}} class="min-h-11 w-full rounded-lg border {{if $row.Invalid}}border-red-500{{else}}border-slate-300{{end}} px-3 py-2 tabular-nums focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+            </td>
+            <td>
+              <input name="defective_qty" type="number" min="0" max="{{.DeliveredQty}}" value="{{if $row.DefectiveQty}}{{$row.DefectiveQty}}{{else}}0{{end}}" aria-label="Qty rusak {{.ProductName}}" {{if $row.Invalid}}aria-invalid="true"{{end}} class="min-h-11 w-full rounded-lg border {{if $row.Invalid}}border-red-500{{else}}border-slate-300{{end}} px-3 py-2 tabular-nums focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+            </td>
+            <td>
+              <input name="item_reason" type="text" value="{{$row.Reason}}" placeholder="Alasan retur (opsional)" aria-label="Alasan retur {{.ProductName}}" class="min-h-11 w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-100">
+            </td>
+          </tr>
+          {{else}}
+          <tr>
+            <td colspan="6" class="px-4 py-8 text-center text-slate-600">Tidak ada item terkirim yang dapat diretur</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    <div class="flex justify-end border-t border-slate-200 p-4">
+      <button type="submit" class="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-700 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-800">Simpan Sales Return</button>
+    </div>
+  </section>
+</form>
+{{end}}
+{{end}}
